@@ -60,10 +60,10 @@ if ($Bundle -and $packages.Count -gt 0) {
   $bundleDir = Join-Path ([IO.Path]::GetTempPath()) ("ketwork-bundle-" + [Guid]::NewGuid().ToString("N"))
   New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
   $packages | ForEach-Object { Copy-Item $_ $bundleDir }
-  $bundle = Join-Path $OutDir "KetworkScanner-$Version.msixbundle"
-  & $makeappx bundle /o /d $bundleDir /p $bundle
+  $bundlePath = Join-Path $OutDir "KetworkScanner-$Version.msixbundle"
+  & $makeappx bundle /o /d $bundleDir /p $bundlePath
   if ($LASTEXITCODE -ne 0) { throw "makeappx bundle failed" }
-  $packages += $bundle
+  $packages += $bundlePath
   Remove-Item $bundleDir -Recurse -Force
 }
 if ($PfxPath) {
