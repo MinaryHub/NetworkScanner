@@ -32,9 +32,12 @@ namespace KetworkScanner.Discovery.Infrastructure
                     entries.AddRange(ParseNdp(RunProcess("ndp", "-an")));
                     entries.AddRange(ParseArpAn(RunProcess("arp", "-an")));
                 }
-                else if (OperatingSystem.IsLinux())
+                else if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid())
                 {
+                    int before = entries.Count;
                     try { entries.AddRange(ParseProcArp(File.ReadAllText("/proc/net/arp"))); } catch { }
+                    if (entries.Count == before)
+                        entries.AddRange(ParseIpNeigh(RunProcess("ip", "-4 neigh show")));
                     entries.AddRange(ParseIpNeigh(RunProcess("ip", "-6 neigh show")));
                 }
                 else if (OperatingSystem.IsWindows())

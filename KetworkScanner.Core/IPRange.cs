@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -48,18 +49,22 @@ namespace KetworkScanner
     {
         // IPv4 주소를 정렬/증감 가능한 정수로 변환한다. 마지막 옥텟만으로 범위를 다루면
         // 시작/종료 IP가 서로 다른 /24 대역에 걸칠 때(예: 10.0.1.250~10.0.2.10) 스캔이 깨지므로
-        // 전체 32bit 값 기준으로 IP 범위를 계산한다.
+        // 전체 32bit 값 기준으로 IP 범위를 계산한다. stackalloc + BinaryPrimitives로 힙 할당 없이 처리한다.
         public static uint ToUInt32(IPAddress ip)
         {
-            byte[] bytes = ip.GetAddressBytes();
-            if (BitConverter.IsLittleEndian) Array.Reverse(bytes);
-            return BitConverter.ToUInt32(bytes, 0);
+            Span<byte> bytes = stackalloc byte[4];
+            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && ip.TryWriteBytes(bytes, out int written) && written == 4)
+            {
+                return BinaryPrimitives.ReadUInt32BigEndian(bytes);
+            }
+            byte[] fallback = ip.GetAddressBytes();
+            return BinaryPrimitives.ReadUInt32BigEndian(fallback);
         }
 
         public static IPAddress FromUInt32(uint value)
         {
-            byte[] bytes = BitConverter.GetBytes(value);
-            if (BitConverter.IsLittleEndian) Array.Reverse(bytes);
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
             return new IPAddress(bytes);
         }
 

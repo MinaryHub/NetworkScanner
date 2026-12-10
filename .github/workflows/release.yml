@@ -4,10 +4,11 @@ name: Release
 # 헤드리스 서비스 압축본, Docker 이미지를 만들고 하나의 GitHub Release에 첨부한다.
 # 수동 실행(workflow_dispatch)도 지원하며, 이 경우 버전을 직접 입력해야 한다.
 #
-# 코드 서명: 아래 secrets가 설정되어 있으면 서명/공증까지 수행하고, 없으면 서명 없이 패키징한다.
+# 코드 서명: 아래 secrets가 설정되어 있으면 서명/공증까지 수행하고, 없으면 서명 없이(Android는 임시 서명 키로) 패키징한다.
 #   Windows : WINDOWS_CERT_PFX_BASE64, WINDOWS_CERT_PASSWORD  (Authenticode, signtool)
 #   macOS   : MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, MACOS_KEYCHAIN_PASSWORD,
 #             MACOS_SIGN_IDENTITY ("Developer ID Application: ..."), APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (notarytool)
+#   Android : ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 on:
   push:
     tags:
@@ -326,9 +327,90 @@ jobs:
           path: release-packages/msix/*.msix*
           if-no-files-found: error
 
+  # Android APK(ARM64 + x64 유니버설): GitHub Release 직접 설치 및 인앱 자체 업데이트(ApkUpdater + SHA256SUMS.txt 검증)용.
+  # ANDROID_KEYSTORE_* secrets가 있으면 고정 키로 서명해 덮어쓰기 업데이트 서명 일관성을 보장하고,
+  # 없으면 임시 키스토어를 자동 생성해 Android 기기에서 즉시 설치 가능한 서명된 APK를 만든다.
+  android:
+    name: Android (APK)
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Install .NET Android workload
+        run: dotnet workload install android
+      - name: Ensure Android SDK platform 36
+        shell: bash
+        run: |
+          SDKMGR=""
+          if [ -x "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMGR="$(command -v sdkmanager)"
+          fi
+          if [ ! -d "${ANDROID_HOME:-}/platforms/android-36" ] && [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null || true
+            "$SDKMGR" "platforms;android-36" "build-tools;35.0.0"
+          fi
+      - name: Prepare Android signing keystore
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="$RUNNER_TEMP/ketworkscanner.keystore"
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "$KS_B64" | base64 --decode > "$KS_PATH"
+            FINAL_KEY_PASS="${KEY_PASS:-$KS_PASS}"
+          else
+            KS_PASS="ketwork-ephemeral-pass"
+            KEY_ALIAS="ketworkscanner"
+            FINAL_KEY_PASS="$KS_PASS"
+            keytool -genkeypair -v -keystore "$KS_PATH" -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$FINAL_KEY_PASS" \
+              -dname "CN=Ketwork Scanner, OU=MinaryHub, O=minary, L=Seoul, C=KR"
+          fi
+          {
+            echo "ANDROID_KS_PATH=$KS_PATH"
+            echo "ANDROID_KS_PASS=$KS_PASS"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASS=$FINAL_KEY_PASS"
+          } >> "$GITHUB_ENV"
+      - name: Publish signed Android APK
+        shell: bash
+        run: |
+          dotnet publish KetworkScanner.Android/KetworkScanner.Android.csproj \
+            -c Release \
+            -p:Version=${{ needs.version.outputs.value }} \
+            -p:AndroidKeyStore=true \
+            -p:AndroidSigningKeyStore="$ANDROID_KS_PATH" \
+            -p:AndroidSigningStorePass="$ANDROID_KS_PASS" \
+            -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" \
+            -p:AndroidSigningKeyPass="$ANDROID_KEY_PASS" \
+            -o publish-android
+          mkdir -p android-packages
+          SIGNED_APK=$(ls publish-android/*-Signed.apk | head -n 1)
+          cp "$SIGNED_APK" "android-packages/KetworkScanner-${{ needs.version.outputs.value }}-android.apk"
+          ls -lh android-packages
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KetworkScanner-android
+          path: android-packages/*.apk
+          if-no-files-found: error
+
   release:
     name: Create GitHub Release
-    needs: [version, package, headless, docker, docker-collector, msix]
+    needs: [version, package, headless, docker, docker-collector, msix, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -339,13 +421,14 @@ jobs:
         run: |
           mkdir -p release
           find artifacts -type f -exec cp {} release/ \;
-          # 헤드리스 자체 업데이트(netscan update / 서비스 자동 업데이트)가 다운로드를 검증하는 데 쓰는 해시 목록.
+          # 헤드리스 자체 업데이트(netscan update / 서비스) 및 Android APK 인앱 자동 업데이트가 검증에 쓰는 해시 목록.
           (cd release && sha256sum * > SHA256SUMS.txt)
           ls -la release
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.value }}
-          name: v${{ needs.version.outputs.value }}
+          name: KetworkScanner v${{ needs.version.outputs.value }}
+          draft: false
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: release/*

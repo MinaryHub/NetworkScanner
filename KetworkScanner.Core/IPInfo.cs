@@ -1,20 +1,26 @@
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Linq;
 
 namespace KetworkScanner
 {
     // 스캔 결과 행의 컬렉션. 엔진이 ItemsSyncRoot 락 아래에서만 수정하고, UI는 스냅샷을 떠서 표시한다.
+    // 대규모(/16 등) 대역 스캔에서도 IP 조회가 O(1)이 되도록 내부 해시 색인을 함께 유지한다.
     public class IPInfoList : ObservableCollection<IPInfo>
     {
+        private readonly Dictionary<string, IPInfo> _byIp = new(StringComparer.Ordinal);
+
         public void AddItem(IPInfo newitem)
         {
+            if (newitem == null) throw new ArgumentNullException(nameof(newitem));
             if (!IsExist(newitem.Ip))
             {
                 Add(newitem);
             }
         }
 
-        public IPInfo? GetItem(string ip) => Items.FirstOrDefault(x => x.Ip == ip);
+        public IPInfo? GetItem(string ip)
+            => !string.IsNullOrEmpty(ip) && _byIp.TryGetValue(ip, out IPInfo? found) ? found : null;
 
         public void DelItem(string ip)
         {
@@ -22,7 +28,35 @@ namespace KetworkScanner
             if (item != null) Remove(item);
         }
 
-        public bool IsExist(string ip) => GetItem(ip) != null;
+        public bool IsExist(string ip) => !string.IsNullOrEmpty(ip) && _byIp.ContainsKey(ip);
+
+        protected override void InsertItem(int index, IPInfo item)
+        {
+            base.InsertItem(index, item);
+            if (!string.IsNullOrEmpty(item?.Ip)) _byIp[item.Ip] = item;
+        }
+
+        protected override void SetItem(int index, IPInfo item)
+        {
+            IPInfo old = Items[index];
+            if (!string.IsNullOrEmpty(old?.Ip)) _byIp.Remove(old.Ip);
+            base.SetItem(index, item);
+            if (!string.IsNullOrEmpty(item?.Ip)) _byIp[item.Ip] = item;
+        }
+
+        protected override void RemoveItem(int index)
+        {
+            IPInfo old = Items[index];
+            base.RemoveItem(index);
+            if (!string.IsNullOrEmpty(old?.Ip) && _byIp.TryGetValue(old.Ip, out IPInfo? cur) && ReferenceEquals(cur, old))
+                _byIp.Remove(old.Ip);
+        }
+
+        protected override void ClearItems()
+        {
+            base.ClearItems();
+            _byIp.Clear();
+        }
     }
 
     // 호스트 한 대의 스캔 결과. INotifyPropertyChanged를 구현하지 않으므로 값 변경은 ItemsRefreshNeeded로 UI에 알린다.

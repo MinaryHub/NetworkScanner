@@ -4,8 +4,9 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:l="clr-namespace:KetworkScanner.Avalonia.Helpers"
              mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
-             x:Class="KetworkScanner.Avalonia.Views.RefPortListView">
-    <Grid RowDefinitions="Auto,*">
+             x:Class="KetworkScanner.Avalonia.Views.RefPortListView"
+             SizeChanged="RefPortListView_SizeChanged">
+    <Grid RowDefinitions="Auto,Auto,*">
         <Border Grid.Row="0" Classes="bar">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
@@ -13,17 +14,24 @@
                     <TextBlock Classes="h1" VerticalAlignment="Center" Text="{l:Tr Key=portinfo.title}" />
                 </StackPanel>
                 <!-- 참조 데이터 버전/마지막 확인 시각. 저장소의 최신 데이터와 비교해 자동으로 갱신된다. -->
-                <TextBlock Grid.Column="1" Name="TbRefStatus" Classes="caption" VerticalAlignment="Center" Margin="24,0,12,0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Name="TbRefStatus" Classes="caption" VerticalAlignment="Center" Margin="20,0,12,0" TextTrimming="CharacterEllipsis" />
                 <Button Grid.Column="2" Name="BtnRefUpdate" Classes="accentoutline" Click="BtnRefUpdate_Click" Content="{l:Tr Key=refdata.updatenow}" VerticalAlignment="Center" />
             </Grid>
         </Border>
-        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="16" Margin="20,16,20,20">
-            <Grid Grid.Column="0" RowDefinitions="Auto,*">
-                <TextBlock Grid.Row="0" Classes="section" Margin="2,0,0,8" Text="{l:Tr Key=portinfo.reserved}" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="20,12,20,0">
+            <TextBox Name="TbPortSearch" Width="320" Watermark="{l:Tr Key=portinfo.search.watermark}" TextChanged="TbPortSearch_TextChanged" />
+            <Button Name="BtnClearPortSearch" Click="BtnClearPortSearch_Click" IsVisible="False" MinWidth="36" Padding="10,0"
+                    Content="✕" ToolTip.Tip="{l:Tr Key=search.clear}" />
+        </StackPanel>
+
+        <Grid Grid.Row="2" Name="ListsGrid" ColumnDefinitions="*,*" RowDefinitions="*" ColumnSpacing="16" RowSpacing="12" Margin="20,12,20,20">
+            <Grid Name="PaneReserved" Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*">
+                <TextBlock Grid.Row="0" Name="TbReservedHeader" Classes="section" Margin="2,0,0,8" Text="{l:Tr Key=portinfo.reserved}" />
                 <ListBox Grid.Row="1" Name="LbOpenPortList" />
             </Grid>
-            <Grid Grid.Column="1" RowDefinitions="Auto,*">
-                <TextBlock Grid.Row="0" Classes="section" Margin="2,0,0,8" Foreground="{StaticResource RiskBrush}" Text="{l:Tr Key=portinfo.backdoor}" />
+            <Grid Name="PaneBackdoor" Grid.Row="0" Grid.Column="1" RowDefinitions="Auto,*">
+                <TextBlock Grid.Row="0" Name="TbBackdoorHeader" Classes="section" Margin="2,0,0,8" Foreground="{StaticResource RiskBrush}" Text="{l:Tr Key=portinfo.backdoor}" />
                 <ListBox Grid.Row="1" Name="LbProhibitPortList" />
             </Grid>
         </Grid>

@@ -308,13 +308,17 @@ public sealed class CollectorStore
                 }
             }
 
-            foreach (long id in doomed)
+            if (doomed.Count > 0)
             {
                 using SqliteCommand del = c.CreateCommand();
                 del.Transaction = tx;
                 del.CommandText = "DELETE FROM uploads WHERE id = @id";
-                del.Parameters.AddWithValue("@id", id);
-                del.ExecuteNonQuery();
+                SqliteParameter pId = del.Parameters.Add("@id", SqliteType.Integer);
+                foreach (long id in doomed)
+                {
+                    pId.Value = id;
+                    del.ExecuteNonQuery();
+                }
             }
 
             tx.Commit();
@@ -337,6 +341,8 @@ public sealed class CollectorStore
     {
         var names = new SortedSet<string>(configuredSites, StringComparer.OrdinalIgnoreCase);
         var uploads = new Dictionary<string, (string Last, int Count)>(StringComparer.OrdinalIgnoreCase);
+        var lastScans = new Dictionary<string, ScanSummary>(StringComparer.OrdinalIgnoreCase);
+        var latestReports = new Dictionary<string, (long Id, string Kind)>(StringComparer.OrdinalIgnoreCase);
 
         using SqliteConnection c = Open();
         using (SqliteCommand cmd = c.CreateCommand())
@@ -351,15 +357,51 @@ public sealed class CollectorStore
             }
         }
 
+        using (SqliteCommand cmd = c.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT s.id, s.upload_id, s.site, s.system_name, s.received_at, s.total, s.alive, s.risky, s.high_risk
+                FROM scans s
+                INNER JOIN (SELECT site, MAX(id) AS max_id FROM scans GROUP BY site) m ON s.id = m.max_id
+                """;
+            using SqliteDataReader r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                ScanSummary scan = ReadScan(r);
+                names.Add(scan.Site);
+                lastScans[scan.Site] = scan;
+            }
+        }
+
+        using (SqliteCommand cmd = c.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT u.site, u.id, u.kind
+                FROM uploads u
+                INNER JOIN (SELECT site, MAX(id) AS max_id FROM uploads WHERE kind IN ('html', 'pdf') GROUP BY site) m ON u.id = m.max_id
+                """;
+            using SqliteDataReader r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                latestReports[r.GetString(0)] = (r.GetInt64(1), r.GetString(2));
+            }
+        }
+
         var result = new List<SiteSummary>(names.Count);
         foreach (string site in names)
         {
             uploads.TryGetValue(site, out (string Last, int Count) u);
-            ScanSummary? last = ListScans(c, site, 1).FirstOrDefault();
-            (long Id, string Kind)? report = LatestReport(c, site);
-            result.Add(new SiteSummary(site, u.Last, u.Count, last, report?.Id, report?.Kind));
+            lastScans.TryGetValue(site, out ScanSummary? last);
+            bool hasReport = latestReports.TryGetValue(site, out (long Id, string Kind) rep);
+            result.Add(new SiteSummary(site, u.Last, u.Count, last, hasReport ? rep.Id : null, hasReport ? rep.Kind : null));
         }
         return result;
+    }
+
+    public (long Id, string Kind)? GetLatestReport(string site)
+    {
+        using SqliteConnection c = Open();
+        return LatestReport(c, site);
     }
 
     public IReadOnlyList<ScanSummary> ListScans(string site, int limit)

@@ -14,12 +14,11 @@ namespace KetworkScanner.Avalonia.Views
     /// </summary>
     public partial class HistoryView : UserControl
     {
-        // 보존 일수 설정이 0(무제한)이면 수동 정리는 이 기준을 쓴다.
         private const int DefaultPruneDays = 90;
         private int _pruneDays = DefaultPruneDays;
         private ScanHistoryStore? _history;
+        private List<InventoryRow> _allInventory = new();
 
-        // 알림 상태를 바꿨을 때(사이드바의 열린 알림 수를 MainWindow가 다시 세도록).
         public event Action? AlertsChanged;
 
         public HistoryView()
@@ -28,7 +27,6 @@ namespace KetworkScanner.Avalonia.Views
             SetRetentionDays(DefaultPruneDays);
         }
 
-        // MainWindow가 엔진과 같은 ScanServices.History를 넘겨준다. null이면 이력 DB를 열지 못한 것.
         public void Initialize(ScanHistoryStore? history)
         {
             _history = history;
@@ -38,7 +36,6 @@ namespace KetworkScanner.Avalonia.Views
             if (!available) TbMsg.Text = Localization.T("history.unavailable");
         }
 
-        // '정리' 버튼의 기준 일수 = 설정의 이력 보존 일수(시작 시와 설정 저장 시 MainWindow가 넘겨준다).
         public void SetRetentionDays(int retentionDays)
         {
             _pruneDays = retentionDays > 0 ? retentionDays : DefaultPruneDays;
@@ -53,17 +50,15 @@ namespace KetworkScanner.Avalonia.Views
                 return;
             }
 
-            // 다시 바인딩하면 선택이 사라지므로 IP/알림 id로 기억했다가 되살린다(승인 → 소유자 지정처럼 연속 작업이 편하도록).
             var selectedIps = SelectedHosts.Select(h => h.Ip).ToHashSet();
             var selectedAlertIds = SelectedAlerts.Select(a => a.Id).ToHashSet();
             try
             {
                 DgScans.ItemsSource = _history.ListScans(100).Select(ScanRow.From).ToList();
-                List<InventoryRow> inventory = _history.GetInventory().Select(InventoryRow.From).ToList();
+                _allInventory = _history.GetInventory().Select(InventoryRow.From).ToList();
                 List<AlertRow> alerts = _history.ListAlerts(ChkShowResolved.IsChecked == true).Select(AlertRow.From).ToList();
-                DgInventory.ItemsSource = inventory;
+                ApplyInventoryFilter(selectedIps);
                 DgAlerts.ItemsSource = alerts;
-                foreach (InventoryRow row in inventory) if (selectedIps.Contains(row.Ip)) DgInventory.SelectedItems.Add(row);
                 foreach (AlertRow row in alerts) if (selectedAlertIds.Contains(row.Id)) DgAlerts.SelectedItems.Add(row);
                 TbMsg.Text = "";
             }
@@ -73,6 +68,51 @@ namespace KetworkScanner.Avalonia.Views
                 TbMsg.Text = string.Format(Localization.T("history.loadfailed"), ex.Message);
             }
             UpdateSelectionButtons();
+        }
+
+        private void TbInventorySearch_TextChanged(object? sender, TextChangedEventArgs e)
+        {
+            BtnClearInventorySearch.IsVisible = !string.IsNullOrEmpty(TbInventorySearch.Text);
+            var selectedIps = SelectedHosts.Select(h => h.Ip).ToHashSet();
+            ApplyInventoryFilter(selectedIps);
+            UpdateSelectionButtons();
+        }
+
+        private void BtnClearInventorySearch_Click(object? sender, RoutedEventArgs e)
+        {
+            TbInventorySearch.Text = "";
+            TbInventorySearch.Focus();
+        }
+
+        private void ApplyInventoryFilter(HashSet<string>? selectedIps = null)
+        {
+            string keyword = TbInventorySearch?.Text?.Trim() ?? "";
+            List<InventoryRow> shown = string.IsNullOrEmpty(keyword)
+                ? _allInventory
+                : _allInventory.Where(r => MatchesInventory(r, keyword)).ToList();
+
+            DgInventory.ItemsSource = shown;
+            if (selectedIps is { Count: > 0 })
+            {
+                foreach (InventoryRow row in shown)
+                    if (selectedIps.Contains(row.Ip)) DgInventory.SelectedItems.Add(row);
+            }
+
+            if (TbInventoryHeader != null)
+            {
+                TbInventoryHeader.Text = string.IsNullOrEmpty(keyword)
+                    ? $"{Localization.T("history.inventory")} ({_allInventory.Count})"
+                    : $"{Localization.T("history.inventory")} ({shown.Count}/{_allInventory.Count})";
+            }
+        }
+
+        private static bool MatchesInventory(InventoryRow r, string keyword)
+        {
+            return Has(r.Ip) || Has(r.LastName) || Has(r.LastMac) || Has(r.ApprovedMac)
+                || Has(r.LastVendor) || Has(r.LastModel) || Has(r.LastOs) || Has(r.LastPorts)
+                || Has(r.Owner) || Has(r.Tags) || Has(r.Note);
+
+            bool Has(string? s) => s?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false;
         }
 
         private void BtnRefresh_Click(object? sender, RoutedEventArgs e) => Refresh();
@@ -85,9 +125,8 @@ namespace KetworkScanner.Avalonia.Views
         private async void BtnPrune_Click(object? sender, RoutedEventArgs e)
         {
             if (_history == null) return;
-            if (TopLevel.GetTopLevel(this) is not Window owner) return;
 
-            bool confirmed = await SimpleDialogs.ShowConfirmAsync(owner,
+            bool confirmed = await SimpleDialogs.ShowConfirmAsync(this,
                 string.Format(Localization.T("history.prune.confirm"), _pruneDays),
                 string.Format(Localization.T("history.prune"), _pruneDays));
             if (!confirmed) return;
@@ -147,14 +186,13 @@ namespace KetworkScanner.Avalonia.Views
             }
         }
 
-        // 소유자/태그/메모를 작은 입력 대화상자로 받는다(현재 값을 미리 채움).
         private async void BtnSetOwner_Click(object? sender, RoutedEventArgs e)
         {
-            if (_history == null || TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (_history == null) return;
             InventoryRow? host = SelectedHosts.FirstOrDefault();
             if (host == null) return;
 
-            string[]? values = await SimpleDialogs.ShowInputAsync(owner, $"{Localization.T("assets.setowner")} - {host.Ip}",
+            string[]? values = await SimpleDialogs.ShowInputAsync(this, $"{Localization.T("assets.setowner")} - {host.Ip}",
                 new InputField(Localization.T("assets.owner"), host.Owner),
                 new InputField(Localization.T("assets.tags"), host.Tags, "lab, printer, critical"),
                 new InputField(Localization.T("assets.note"), host.Note));
@@ -200,7 +238,6 @@ namespace KetworkScanner.Avalonia.Views
 
         private static string Fmt(DateTimeOffset t) => t.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
 
-        // 변화 종류를 사용자 언어로(ScanDiff.Describe와 같은 change.* 키의 접두어, 끝의 ':' 제거).
         private static string TypeName(ScanChangeType type)
         {
             string key = type switch
@@ -226,7 +263,6 @@ namespace KetworkScanner.Avalonia.Views
             _ => Localization.T("alerts.state.open"),
         };
 
-        // 그리드 표시용 행. 레코드의 DateTimeOffset을 로컬 시간 문자열로 바꿔 둔다.
         private sealed class ScanRow
         {
             public string Started { get; init; } = "";

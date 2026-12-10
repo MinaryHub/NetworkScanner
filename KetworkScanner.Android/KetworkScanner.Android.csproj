@@ -1,0 +1,101 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+
+    <!-- Avalonia 리소스 URI(avares://KetworkScanner.Avalonia/Assets/...)를 데스크톱과 100% 공유하기 위해 어셈블리 이름을 맞춘다. -->
+    <AssemblyName>KetworkScanner.Avalonia</AssemblyName>
+    <RootNamespace>KetworkScanner.Avalonia</RootNamespace>
+    <DefineConstants>$(DefineConstants);ANDROID_APP</DefineConstants>
+
+    <ApplicationId>com.minaryhub.ketworkscanner</ApplicationId>
+    <ApplicationTitle>Ketwork Scanner</ApplicationTitle>
+    <Version Condition="'$(Version)' == ''">2.1.0</Version>
+    <_SemVerCore>$([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^\d+\.\d+\.\d+').Value)</_SemVerCore>
+    <_SemVerCore Condition="'$(_SemVerCore)' == ''">2.1.0</_SemVerCore>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">$([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(_SemVerCore)').Major), 10000)), $([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(_SemVerCore)').Minor), 100)), $([System.Version]::Parse('$(_SemVerCore)').Build)))))</ApplicationVersion>
+
+    <!-- GitHub Release 직접 설치 및 인앱 자체 업데이트(ApkUpdater)를 위해 서명된 APK 형식으로 패키징한다. -->
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+
+    <!-- Avalonia DataGrid 리플렉션 바인딩 및 System.Text.Json 직렬화 호환성 유지 -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
+    <!-- Ubuntu OpenJDK 5자리 버전 문자열(XA0033) 및 Avalonia 11.3의 SkiaSharp 2.88.9 네이티브 16KB 안내(XA0141) 예외 처리 -->
+    <NoWarn>$(NoWarn);XA0033;XA0141</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Android" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.3.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KetworkScanner.Core\KetworkScanner.Core.csproj" />
+  </ItemGroup>
+
+  <!-- KetworkScanner.Avalonia의 크로스플랫폼 UI 코드와 XAML을 공유 링크로 포함한다(데스크톱 전용 Program/MainWindow/HostDetailsWindow 제외). -->
+  <ItemGroup>
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\App.axaml" Link="App.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\App.axaml.cs" Link="App.axaml.cs" DependentUpon="App.axaml" />
+
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\MainView.axaml" Link="MainView.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\MainView.axaml.cs" Link="MainView.axaml.cs" DependentUpon="MainView.axaml" />
+
+    <Compile Include="..\KetworkScanner.Avalonia\UpdateService.cs" Link="UpdateService.cs" />
+    <Compile Include="..\KetworkScanner.Avalonia\Helpers\*.cs" Link="Helpers\%(Filename)%(Extension)" />
+
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\Views\HostDetailsView.axaml" Link="Views\HostDetailsView.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\Views\HostDetailsView.axaml.cs" Link="Views\HostDetailsView.axaml.cs" DependentUpon="HostDetailsView.axaml" />
+
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\Views\HistoryView.axaml" Link="Views\HistoryView.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\Views\HistoryView.axaml.cs" Link="Views\HistoryView.axaml.cs" DependentUpon="HistoryView.axaml" />
+
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\Views\IPListView.axaml" Link="Views\IPListView.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\Views\IPListView.axaml.cs" Link="Views\IPListView.axaml.cs" DependentUpon="IPListView.axaml" />
+
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\Views\RefPortListView.axaml" Link="Views\RefPortListView.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\Views\RefPortListView.axaml.cs" Link="Views\RefPortListView.axaml.cs" DependentUpon="RefPortListView.axaml" />
+
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\Views\SettingsView.axaml" Link="Views\SettingsView.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\Views\SettingsView.axaml.cs" Link="Views\SettingsView.axaml.cs" DependentUpon="SettingsView.axaml" />
+
+    <AvaloniaXaml Include="..\KetworkScanner.Avalonia\Views\UserGuideView.axaml" Link="Views\UserGuideView.axaml" />
+    <Compile Include="..\KetworkScanner.Avalonia\Views\UserGuideView.axaml.cs" Link="Views\UserGuideView.axaml.cs" DependentUpon="UserGuideView.axaml" />
+  </ItemGroup>
+
+  <!-- 번들 참조 데이터(data/*)를 Android APK 에셋(Assets/refdata/*)으로 포함한다. -->
+  <ItemGroup>
+    <AndroidAsset Include="..\data\ouiinfo.ini" Link="Assets\refdata\ouiinfo.ini" LogicalName="refdata/ouiinfo.ini" />
+    <AndroidAsset Include="..\data\ouiinfo-mam.ini" Link="Assets\refdata\ouiinfo-mam.ini" LogicalName="refdata/ouiinfo-mam.ini" />
+    <AndroidAsset Include="..\data\ouiinfo-mas.ini" Link="Assets\refdata\ouiinfo-mas.ini" LogicalName="refdata/ouiinfo-mas.ini" />
+    <AndroidAsset Include="..\data\prohibitports.ini" Link="Assets\refdata\prohibitports.ini" LogicalName="refdata/prohibitports.ini" />
+    <AndroidAsset Include="..\data\reservedports.ini" Link="Assets\refdata\reservedports.ini" LogicalName="refdata/reservedports.ini" />
+    <AndroidAsset Include="..\data\refdata.json" Link="Assets\refdata\refdata.json" LogicalName="refdata/refdata.json" />
+    <AndroidAsset Include="..\data\vulnrules.json" Link="Assets\refdata\vulnrules.json" LogicalName="refdata/vulnrules.json" />
+  </ItemGroup>
+
+  <!-- 공유 UI 아이콘 및 글꼴 리소스 -->
+  <ItemGroup>
+    <AvaloniaResource Include="..\assets\app.ico" Link="Assets/app.ico" />
+    <AvaloniaResource Include="..\assets\logo.png" Link="Assets/logo.png" />
+    <AvaloniaResource Include="..\assets\iplist.png" Link="Assets/iplist.png" />
+    <AvaloniaResource Include="..\assets\settings.png" Link="Assets/settings.png" />
+    <AvaloniaResource Include="..\assets\info.png" Link="Assets/info.png" />
+    <AvaloniaResource Include="..\assets\new-file.png" Link="Assets/new-file.png" />
+    <AvaloniaResource Include="..\assets\open-file.png" Link="Assets/open-file.png" />
+    <AvaloniaResource Include="..\assets\save-file.png" Link="Assets/save-file.png" />
+    <AvaloniaResource Include="..\assets\refresh.png" Link="Assets/refresh.png" />
+    <AvaloniaResource Include="..\assets\keyring.png" Link="Assets/keyring.png" />
+    <AvaloniaResource Include="..\assets\setup.png" Link="Assets/setup.png" />
+    <AvaloniaResource Include="..\assets\fonts\*.ttf" Link="Assets/Fonts/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

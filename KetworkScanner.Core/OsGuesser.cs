@@ -18,44 +18,55 @@ namespace KetworkScanner
         {
             if (!string.IsNullOrWhiteSpace(identityHint)) return identityHint;
 
-            string v = (vendor ?? "").ToLowerInvariant();
-            string n = (hostName ?? "").ToLowerInvariant();
-            var ports = new HashSet<int>(Network.ProbeExtensions.ParsePorts(openPorts));
+            string v = vendor ?? "";
+            string n = hostName ?? "";
+            static bool Has(string s, string sub) => s.Contains(sub, System.StringComparison.OrdinalIgnoreCase);
+            static bool Starts(string s, string pre) => s.StartsWith(pre, System.StringComparison.OrdinalIgnoreCase);
+            bool HasPort(int p) => Network.ProbeExtensions.ContainsPort(openPorts, p);
 
             // 호스트명에 드러나는 기기(가장 구체적)
-            if (n.Contains("iphone")) return "iOS";
-            if (n.Contains("ipad")) return "iPadOS";
-            if (n.Contains("macbook") || n.Contains("imac") || n.Contains("mac-mini") || n.Contains("macmini") || n.Contains("mac-studio")) return "macOS";
-            if (n.Contains("android") || n.Contains("galaxy")) return "Android";
-            if (n.StartsWith("desktop-") || n.StartsWith("laptop-") || n.StartsWith("win-")) return "Windows";
-            if (n.Contains("raspberrypi") || n.StartsWith("pi-") || n.Contains("ubuntu") || n.Contains("debian") || n.Contains("centos")) return "Linux";
+            if (n.Length > 0)
+            {
+                if (Has(n, "iphone")) return "iOS";
+                if (Has(n, "ipad")) return "iPadOS";
+                if (Has(n, "macbook") || Has(n, "imac") || Has(n, "mac-mini") || Has(n, "macmini") || Has(n, "mac-studio")) return "macOS";
+                if (Has(n, "android") || Has(n, "galaxy")) return "Android";
+                if (Starts(n, "desktop-") || Starts(n, "laptop-") || Starts(n, "win-")) return "Windows";
+                if (Has(n, "raspberrypi") || Starts(n, "pi-") || Has(n, "ubuntu") || Has(n, "debian") || Has(n, "centos")) return "Linux";
+            }
 
             // 포트 조합(서비스로 드러나는 OS)
-            if (ports.Contains(62078)) return "iOS";                                   // lockdownd
-            if (ports.Contains(5555) && !ports.Contains(445)) return "Android";          // adb
-            if (ports.Contains(3389) || ports.Contains(135) || (ports.Contains(445) && !ports.Contains(22))) return "Windows";
-            if (ports.Contains(548) || (ports.Contains(5000) && ports.Contains(7000))) return "macOS"; // AFP / AirPlay
-            if (ports.Contains(9100) || ports.Contains(515) || ports.Contains(631)) return Localization.T("os.printer");
+            if (!string.IsNullOrEmpty(openPorts))
+            {
+                if (HasPort(62078)) return "iOS";                                   // lockdownd
+                if (HasPort(5555) && !HasPort(445)) return "Android";               // adb
+                if (HasPort(3389) || HasPort(135) || (HasPort(445) && !HasPort(22))) return "Windows";
+                if (HasPort(548) || (HasPort(5000) && HasPort(7000))) return "macOS"; // AFP / AirPlay
+                if (HasPort(9100) || HasPort(515) || HasPort(631)) return Localization.T("os.printer");
+            }
 
             // 제조사
-            if (v.Contains("apple"))
+            if (v.Length > 0)
             {
-                if (ttl > 0 && ttl <= 64 && ports.Contains(22)) return "macOS";
-                return "iOS/macOS";
+                if (Has(v, "apple"))
+                {
+                    if (ttl > 0 && ttl <= 64 && HasPort(22)) return "macOS";
+                    return "iOS/macOS";
+                }
+                if (Has(v, "samsung")) return ttl > 64 && ttl <= 128 ? "Windows" : "Android/Tizen";
+                if (Has(v, "raspberry")) return "Linux";
+                if (Has(v, "microsoft")) return "Windows";
+                if (Has(v, "google")) return "Android/Google";
+                if (Has(v, "amazon")) return "Fire OS/Linux";
+                if (Has(v, "espressif") || Has(v, "texas instrument") || Has(v, "tuya") || Has(v, "shenzhen")) return Localization.T("os.embedded");
+                if (Has(v, "hikvision") || Has(v, "dahua")) return Localization.T("os.embedded");
+                if (Has(v, "cisco") || Has(v, "juniper") || Has(v, "mikrotik") || Has(v, "ubiquiti") || Has(v, "tp-link")
+                    || Has(v, "netgear") || Has(v, "d-link") || Has(v, "zyxel") || Has(v, "aruba") || Has(v, "hfr")) return Localization.T("dev.network");
+                if (Has(v, "hewlett") || Has(v, "canon") || Has(v, "epson") || Has(v, "brother") || Has(v, "lexmark")) return Localization.T("os.printer");
             }
-            if (v.Contains("samsung")) return ttl > 64 && ttl <= 128 ? "Windows" : "Android/Tizen";
-            if (v.Contains("raspberry")) return "Linux";
-            if (v.Contains("microsoft")) return "Windows";
-            if (v.Contains("google")) return "Android/Google";
-            if (v.Contains("amazon")) return "Fire OS/Linux";
-            if (v.Contains("espressif") || v.Contains("texas instrument") || v.Contains("tuya") || v.Contains("shenzhen")) return Localization.T("os.embedded");
-            if (v.Contains("hikvision") || v.Contains("dahua")) return Localization.T("os.embedded");
-            if (v.Contains("cisco") || v.Contains("juniper") || v.Contains("mikrotik") || v.Contains("ubiquiti") || v.Contains("tp-link")
-                || v.Contains("netgear") || v.Contains("d-link") || v.Contains("zyxel") || v.Contains("aruba") || v.Contains("hfr")) return Localization.T("dev.network");
-            if (v.Contains("hewlett") || v.Contains("canon") || v.Contains("epson") || v.Contains("brother") || v.Contains("lexmark")) return Localization.T("os.printer");
 
             // 마지막으로 TTL
-            if (ttl > 0 && ttl <= 64 && (ports.Contains(22) || ports.Contains(111) || ports.Contains(2049))) return "Linux/Unix";
+            if (ttl > 0 && ttl <= 64 && (HasPort(22) || HasPort(111) || HasPort(2049))) return "Linux/Unix";
             return FromTtl(ttl);
         }
     }

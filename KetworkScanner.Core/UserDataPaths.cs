@@ -13,6 +13,13 @@ namespace KetworkScanner
         // 저장 위치를 바꿀 때 사용(테스트 등). 설정하면 마이그레이션은 수행하지 않는다.
         public static string? OverrideRoot { get; set; }
 
+        // 번들 참조 데이터(data/) 기본 폴더 재정의(Android APK 에셋 추출 경로 등).
+        public static string? BundledDataDirectory
+        {
+            get => DataPaths.BundledDirectoryOverride;
+            set => DataPaths.BundledDirectoryOverride = value;
+        }
+
         private static string? _root;
 
         // Windows: %APPDATA%\KetworkScanner, macOS: ~/Library/Application Support/KetworkScanner, Linux: ~/.config/KetworkScanner

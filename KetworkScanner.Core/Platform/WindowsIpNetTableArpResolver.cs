@@ -44,16 +44,44 @@ namespace KetworkScanner.Platform
         [DllImport("iphlpapi.dll", ExactSpelling = true)]
         private static extern void FreeMibTable(IntPtr memory);
 
+        private const long CacheTtlMs = 500;
+        private sealed record CacheSnapshot(long TickCount64, Dictionary<uint, string> Table);
+        private CacheSnapshot? _cache;
+
         public string? Resolve(string ipv4)
         {
-            IntPtr table = IntPtr.Zero;
             try
             {
                 if (!IPAddress.TryParse(ipv4, out IPAddress? addr) || addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
                     return null;
-                byte[] target = addr.GetAddressBytes();
+                uint key = IPRangeUtil.ToUInt32(addr);
+                Dictionary<uint, string> table = GetOrLoadTable();
+                return table.TryGetValue(key, out string? mac) ? mac : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
-                if (GetIpNetTable2(AfInet, out table) != 0 || table == IntPtr.Zero) return null;
+        private Dictionary<uint, string> GetOrLoadTable()
+        {
+            long now = Environment.TickCount64;
+            CacheSnapshot? snap = System.Threading.Volatile.Read(ref _cache);
+            if (snap != null && now - snap.TickCount64 < CacheTtlMs) return snap.Table;
+
+            Dictionary<uint, string> built = DumpTable();
+            System.Threading.Volatile.Write(ref _cache, new CacheSnapshot(now, built));
+            return built;
+        }
+
+        private static Dictionary<uint, string> DumpTable()
+        {
+            var map = new Dictionary<uint, string>();
+            IntPtr table = IntPtr.Zero;
+            try
+            {
+                if (GetIpNetTable2(AfInet, out table) != 0 || table == IntPtr.Zero) return map;
 
                 uint count = (uint)Marshal.ReadInt32(table);
                 byte[] row = new byte[RowSize];
@@ -61,16 +89,11 @@ namespace KetworkScanner.Platform
                 {
                     IntPtr rowPtr = table + TableHeaderSize + (int)(i * RowSize);
                     Marshal.Copy(rowPtr, row, 0, RowSize);
-
-                    string? mac = ParseRow(row, target);
-                    if (mac != null) return mac;
+                    if (TryParseRowAny(row, out uint ipKey, out string? mac) && mac != null)
+                        map[ipKey] = mac;
                 }
-                return null;
             }
-            catch
-            {
-                return null;
-            }
+            catch { }
             finally
             {
                 if (table != IntPtr.Zero)
@@ -78,6 +101,21 @@ namespace KetworkScanner.Platform
                     try { FreeMibTable(table); } catch { }
                 }
             }
+            return map;
+        }
+
+        private static bool TryParseRowAny(ReadOnlySpan<byte> row, out uint ipKey, out string? mac)
+        {
+            ipKey = 0;
+            mac = null;
+            if (row.Length < RowSize) return false;
+            if (BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(OffFamily, 2)) != AfInet) return false;
+            int state = BinaryPrimitives.ReadInt32LittleEndian(row.Slice(OffState, 4));
+            if (state == StateUnreachable || state == StateIncomplete || state < StateReachable || state > StatePermanent) return false;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(row.Slice(OffPhysicalAddressLength, 4)) != 6) return false;
+            ipKey = BinaryPrimitives.ReadUInt32BigEndian(row.Slice(OffSinAddr, 4));
+            mac = MacFormat.FromBytes(row.Slice(OffPhysicalAddress, 6));
+            return mac != null;
         }
 
         // 88바이트 행 하나를 해석해 targetIp(4바이트) 와 일치하고 유효 상태이면 MAC을 반환한다. 테스트용으로 분리.

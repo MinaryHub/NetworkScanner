@@ -90,6 +90,18 @@ namespace KetworkScanner
             try
             {
                 string text = File.ReadAllText(filename, Encoding.UTF8);
+                LoadIPInfoFromText(text);
+            }
+            catch (Exception ex)
+            {
+                Message?.Invoke(string.Format(Localization.T("msg.file.loadfailed"), ex.Message));
+            }
+        }
+
+        public void LoadIPInfoFromText(string text)
+        {
+            try
+            {
                 List<IPInfo> parsed = ParseCsv(text);
                 FillDescriptions(parsed, LoadHostNotes());
                 lock (_itemsLock)
@@ -430,7 +442,7 @@ namespace KetworkScanner
         {
             DateTime started = _services.Clock();
             ScanRangeList ranges = Config.GetScanRanges();
-            List<string> targets = BuildTargetIPList(ranges);
+            List<ScanTarget> targets = BuildTargetList(ranges);
             int maxCnt = targets.Count;
 
             if (maxCnt == 0)
@@ -484,9 +496,10 @@ namespace KetworkScanner
             var throttle = new MessageThrottle(this);
             try
             {
-                await Parallel.ForEachAsync(targets, options, async (strIp, ct) =>
+                await Parallel.ForEachAsync(targets, options, async (target, ct) =>
                 {
-                    PingResult? reply = await _services.Pinger.PingAsync(IPAddress.Parse(strIp), Options.PingTimeoutMs, ct).ConfigureAwait(false);
+                    string strIp = target.Ip;
+                    PingResult? reply = await _services.Pinger.PingAsync(target.Address, Options.PingTimeoutMs, ct).ConfigureAwait(false);
                     bool alive = reply is { Success: true };
                     long? roundtrip = alive ? reply!.Value.RoundtripMs : null;
                     int ttl = alive ? reply!.Value.Ttl : 0;
@@ -513,20 +526,21 @@ namespace KetworkScanner
             // 본다: ARP에 응답했다는 것은 같은 세그먼트에 켜져 있다는 뜻이므로 살아있는 것으로 본다(응답시간 "ARP").
             if (!token.IsCancellationRequested)
             {
-                var aliveSet = new HashSet<string>(aliveIps);
-                List<string> missing = targets.Where(ip => !aliveSet.Contains(ip)).ToList();
+                var aliveSet = new HashSet<string>(aliveIps, StringComparer.Ordinal);
+                List<ScanTarget> missing = targets.Where(t => !aliveSet.Contains(t.Ip)).ToList();
                 for (int attempt = 0; attempt < Options.PingRetries && missing.Count > 0 && !token.IsCancellationRequested; attempt++)
                 {
                     Message?.Invoke($"{Localization.T("scan.phase1.retry")} ({missing.Count})");
-                    var stillMissing = new ConcurrentBag<string>();
+                    var stillMissing = new ConcurrentBag<ScanTarget>();
                     int retryTimeout = Options.AdaptiveTimeouts
                         ? FactFusion.AdaptiveTimeout(_phase1Rtts.ToList(), Options.PingTimeoutMs * 2, 4, 4000)
                         : Options.PingTimeoutMs * 2;
                     try
                     {
-                        await Parallel.ForEachAsync(missing, options, async (strIp, ct) =>
+                        await Parallel.ForEachAsync(missing, options, async (target, ct) =>
                         {
-                            PingResult? reply = await _services.Pinger.PingAsync(IPAddress.Parse(strIp), retryTimeout, ct).ConfigureAwait(false);
+                            string strIp = target.Ip;
+                            PingResult? reply = await _services.Pinger.PingAsync(target.Address, retryTimeout, ct).ConfigureAwait(false);
                             bool alive = reply is { Success: true };
                             if (!alive) alive = await _services.Ports.IsAliveByTcpAsync(strIp, Options.LivenessProbePorts, retryTimeout, ct).ConfigureAwait(false);
                             if (alive)
@@ -534,7 +548,7 @@ namespace KetworkScanner
                                 aliveIps.Add(strIp);
                                 ApplyPingResult(true, reply is { Success: true } ? reply.Value.RoundtripMs : null, reply is { Success: true } ? reply.Value.Ttl : 0, strIp);
                             }
-                            else stillMissing.Add(strIp);
+                            else stillMissing.Add(target);
                         }).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) { }
@@ -544,12 +558,12 @@ namespace KetworkScanner
                 if (Options.ArpLiveness && missing.Count > 0 && !token.IsCancellationRequested)
                 {
                     int viaArp = 0;
-                    foreach (string ip in missing)
+                    foreach (ScanTarget target in missing)
                     {
-                        string? mac = _services.Arp.Resolve(ip);
+                        string? mac = _services.Arp.Resolve(target.Ip);
                         if (string.IsNullOrEmpty(mac)) continue;
-                        aliveIps.Add(ip);
-                        ApplyPingResult(true, null, 0, ip, "ARP");
+                        aliveIps.Add(target.Ip);
+                        ApplyPingResult(true, null, 0, target.Ip, "ARP");
                         viaArp++;
                     }
                     if (viaArp > 0) Message?.Invoke(string.Format(Localization.T("scan.phase1.arp"), viaArp));
@@ -559,34 +573,58 @@ namespace KetworkScanner
                 // 프로브에 답하지 않는 장비라도 스스로 광고하거나(멀티캐스트) 라우터가 알고 있으면 살아있는 것으로 본다.
                 if (Options.DeepDiscovery && !token.IsCancellationRequested)
                 {
-                    var targetSet = new HashSet<string>(targets);
-                    int added = await RunNetworkDiscoveryAsync(targetSet, targets.Select(IPAddress.Parse).ToList(), aliveIps, token).ConfigureAwait(false);
+                    var targetSet = new HashSet<string>(targets.Count, StringComparer.Ordinal);
+                    var targetAddresses = new List<IPAddress>(targets.Count);
+                    foreach (ScanTarget t in targets)
+                    {
+                        targetSet.Add(t.Ip);
+                        targetAddresses.Add(t.Address);
+                    }
+                    int added = await RunNetworkDiscoveryAsync(targetSet, targetAddresses, aliveIps, token).ConfigureAwait(false);
                     if (added > 0) Message?.Invoke(string.Format(Localization.T("scan.discovery.found"), added));
                 }
             }
             RaiseResultsSummary();
 
             // ---- 2단계: 살아있는 호스트 부가 정보 조회 ----
-            if (Options.AdaptiveTimeouts)
-            {
-                // 느린 세그먼트(Wi-Fi, 절전 장비)에서는 포트/프로브 타임아웃을 p95 응답시간 기준으로 늘린다.
-                Options.PortTimeoutMs = FactFusion.AdaptiveTimeout(_phase1Rtts.ToList(), Options.PortTimeoutMs, 5, 2000);
-            }
-            List<string> aliveList = aliveIps.Distinct().OrderBy(ip => IPRangeUtil.ToUInt32(IPAddress.Parse(ip))).ToList();
+            // Options.PortTimeoutMs 원본을 덮어쓰면 연속 모니터링에서 타임아웃이 영구히 최댓값으로 고정되므로 지역 변수로만 쓴다.
+            int effectivePortTimeoutMs = Options.AdaptiveTimeouts
+                ? FactFusion.AdaptiveTimeout(_phase1Rtts.ToList(), Options.PortTimeoutMs, 5, 2000)
+                : Options.PortTimeoutMs;
+
+            var targetByIp = new Dictionary<string, ScanTarget>(targets.Count, StringComparer.Ordinal);
+            foreach (ScanTarget t in targets) targetByIp.TryAdd(t.Ip, t);
+
+            List<ScanTarget> aliveList = aliveIps
+                .Distinct(StringComparer.Ordinal)
+                .Select(ip => targetByIp.TryGetValue(ip, out ScanTarget found)
+                    ? found
+                    : (IPAddress.TryParse(ip, out IPAddress? parsed) ? new ScanTarget(ip, parsed, IPRangeUtil.ToUInt32(parsed)) : default))
+                .Where(t => t.Ip != null)
+                .OrderBy(t => t.Value)
+                .ToList();
+
             if (aliveList.Count > 0 && !token.IsCancellationRequested)
             {
+                Dictionary<string, string>? historyFacts = null;
+                if (Options.MergeHistoryFacts && _services.History != null)
+                {
+                    try { historyFacts = _services.History.GetLastFactsByIp(aliveList.Select(t => t.Ip).ToList()); }
+                    catch (Exception ex) { AppLogger.LogDebug("KetworkScanner", "history facts preload unavailable: " + ex.Message); }
+                }
+
                 ProgressMaxChanged?.Invoke(aliveList.Count);
                 Message?.Invoke($"{Localization.T("scan.phase2.start")} ({aliveList.Count})");
                 int enriched = 0;
                 try
                 {
-                    await Parallel.ForEachAsync(aliveList, options, async (strIp, ct) =>
+                    await Parallel.ForEachAsync(aliveList, options, async (target, ct) =>
                     {
-                        await EnrichHostAsync(strIp, usePortChecking, userPorts, policy, ct).ConfigureAwait(false);
+                        await EnrichHostAsync(target, usePortChecking, userPorts, effectivePortTimeoutMs, policy, historyFacts, ct).ConfigureAwait(false);
 
                         int cur = Interlocked.Increment(ref enriched);
                         ProgressChanged?.Invoke(cur);
-                        throttle.Progress(cur, aliveList.Count, () => $"{Localization.T("scan.phase2.progress")}: {strIp} ({cur}/{aliveList.Count})");
+                        throttle.Progress(cur, aliveList.Count, () => $"{Localization.T("scan.phase2.progress")}: {target.Ip} ({cur}/{aliveList.Count})");
                     }).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { }
@@ -808,10 +846,12 @@ namespace KetworkScanner
             }
         }
 
-        // 스캔 대상 IP들을 미리 문자열 목록으로 펼친다. 잘못된 대역은 건너뛰며 안내 메시지를 남긴다.
-        private List<string> BuildTargetIPList(ScanRangeList ranges)
+        private readonly record struct ScanTarget(string Ip, IPAddress Address, uint Value);
+
+        // 스캔 대상 IP들을 (문자열, IPAddress, uint32) 묶음으로 미리 펼친다. 이후 단계에서 IPAddress.Parse 반복 호출을 없앤다.
+        private List<ScanTarget> BuildTargetList(ScanRangeList ranges)
         {
-            var targets = new List<string>();
+            var targets = new List<ScanTarget>();
             foreach (ScanRangeInfo item in ranges)
             {
                 if (!IPAddress.TryParse(item.StartIP, out IPAddress? s) || !IPAddress.TryParse(item.EndIP, out IPAddress? e)
@@ -827,7 +867,8 @@ namespace KetworkScanner
 
                 for (uint ipVal = startVal; ipVal <= endVal; ipVal++)
                 {
-                    targets.Add(IPRangeUtil.FromUInt32(ipVal).ToString());
+                    IPAddress addr = IPRangeUtil.FromUInt32(ipVal);
+                    targets.Add(new ScanTarget(addr.ToString(), addr, ipVal));
                     if (targets.Count > Options.MaxTargets) return targets; // 상한 초과는 호출자가 메시지로 처리
                 }
             }
@@ -901,21 +942,23 @@ namespace KetworkScanner
 
         // 2단계 전용: 살아있는 호스트 한 대의 MAC/제조사/호스트명/열린 포트/배너를 조회해 해당 행을 채운다.
         // 모든 조회는 결과 목록 락 밖에서 수행하고, 마지막에 짧게 락을 잡아 값만 반영한다.
-        private async Task EnrichHostAsync(string targetIp, bool usePortChecking, List<int> userPorts, RiskPolicy policy, CancellationToken ct)
+        private async Task EnrichHostAsync(ScanTarget target, bool usePortChecking, List<int> userPorts, int portTimeoutMs,
+            RiskPolicy policy, IReadOnlyDictionary<string, string>? preloadedHistoryFacts, CancellationToken ct)
         {
+            string targetIp = target.Ip;
             string? mac = _services.Arp.Resolve(targetIp);
             string vendor = string.IsNullOrEmpty(mac) ? "" : _oui.GetVender(mac);
 
             Task<string?> hostNameTask = _services.Dns.ReverseLookupAsync(targetIp, Options.DnsTimeoutMs, ct);
             IIdentityProbe? probe = GetIdentityProbe();
-            Task<HostIdentity?> identityTask = probe != null && IPAddress.TryParse(targetIp, out IPAddress? addr)
-                ? probe.ProbeAsync(addr, Options.IdentityTimeoutMs, ct)
+            Task<HostIdentity?> identityTask = probe != null
+                ? probe.ProbeAsync(target.Address, Options.IdentityTimeoutMs, ct)
                 : Task.FromResult<HostIdentity?>(null);
             Task<int> ttlTask = Options.MeasureTtl && TtlProbe.IsNeeded
                 ? _services.Ttl.MeasureAsync(targetIp, Options.PingTimeoutMs * 2, ct)
                 : Task.FromResult(0);
             List<int> open = usePortChecking
-                ? await _services.Ports.OpenPortsAsync(targetIp, userPorts, Options.PortTimeoutMs, Options.PortParallelism, ct).ConfigureAwait(false)
+                ? await _services.Ports.OpenPortsAsync(targetIp, userPorts, portTimeoutMs, Options.PortParallelism, ct).ConfigureAwait(false)
                 : new List<int>();
             string? hostName = await hostNameTask.ConfigureAwait(false);
             int measuredTtl = 0;
@@ -954,14 +997,16 @@ namespace KetworkScanner
             if (_discoveredFacts.TryGetValue(targetIp, out HostFacts? discovered)) facts.AddRange(discovered.All);
             string macForJoin = facts.BestValue(FactFields.Mac);
             if (!string.IsNullOrEmpty(macForJoin) && _discoveredByMac.TryGetValue(macForJoin, out List<Fact>? byMacFacts)) facts.AddRange(byMacFacts);
-            if (Options.MergeHistoryFacts && _services.History != null)
+            if (Options.MergeHistoryFacts)
             {
-                try
+                string? prevJson = null;
+                if (preloadedHistoryFacts != null) preloadedHistoryFacts.TryGetValue(targetIp, out prevJson);
+                else if (_services.History != null)
                 {
-                    string prevJson = _services.History.GetLastFactsJson(targetIp);
-                    if (prevJson.Length > 0) FactFusion.MergeHistory(facts, HostFacts.FromJson(targetIp, prevJson));
+                    try { prevJson = _services.History.GetLastFactsJson(targetIp); }
+                    catch (Exception ex) { AppLogger.LogDebug("KetworkScanner", "history facts unavailable: " + ex.Message); }
                 }
-                catch (Exception ex) { AppLogger.LogDebug("KetworkScanner", "history facts unavailable: " + ex.Message); }
+                if (!string.IsNullOrEmpty(prevJson)) FactFusion.MergeHistory(facts, HostFacts.FromJson(targetIp, prevJson));
             }
 
             bool changed = false;

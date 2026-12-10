@@ -100,6 +100,30 @@ namespace KetworkScanner.Discovery.Fingerprint
 
         // ---------- 가져오기 ----------
 
+        // 평문 HTTP(인증서 캡처 불필요)는 핸들러를 공유해 호스트마다 소켓 풀/핸들러를 새로 만드는 비용을 줄인다.
+        private static readonly HttpClient SharedPlainHttpClient = CreateSharedPlainClient();
+
+        private static HttpClient CreateSharedPlainClient()
+        {
+            var handler = new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = false,
+                PooledConnectionLifetime = TimeSpan.FromSeconds(30),
+                PooledConnectionIdleTimeout = TimeSpan.FromSeconds(10),
+            };
+            var client = new HttpClient(handler)
+            {
+                Timeout = Timeout.InfiniteTimeSpan,
+                DefaultRequestVersion = HttpVersion.Version11,
+                DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 KetworkScanner");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "text/html,*/*;q=0.8");
+            return client;
+        }
+
         private sealed class CertInfo
         {
             public string? SubjectCn;
@@ -114,29 +138,40 @@ namespace KetworkScanner.Discovery.Fingerprint
             string? server = null, realm = null, poweredBy = null, location = null, title = null, generator = null, snippet = null;
             bool any = false;
 
+            SocketsHttpHandler? httpsHandler = null;
+            HttpClient? httpsClient = null;
             try
             {
                 using CancellationTokenSource cts = ProbeTcp.Linked(ct, timeoutMs);
-                using var handler = new SocketsHttpHandler
+                HttpClient client;
+                if (https)
                 {
-                    AllowAutoRedirect = false,
-                    UseCookies = false,
-                    UseProxy = false,
-                    ConnectTimeout = TimeSpan.FromMilliseconds(Math.Max(100, timeoutMs)),
-                    SslOptions = new SslClientAuthenticationOptions
+                    httpsHandler = new SocketsHttpHandler
                     {
-                        // 자체 서명 등 어떤 인증서든 받아들이고, 이름만 적어 둔다(TLS 평가는 다른 곳에서 한다).
-                        RemoteCertificateValidationCallback = (_, certificate, _, _) => { Capture(certificate, cert); return true; },
-                    },
-                };
-                using var client = new HttpClient(handler)
+                        AllowAutoRedirect = false,
+                        UseCookies = false,
+                        UseProxy = false,
+                        ConnectTimeout = TimeSpan.FromMilliseconds(Math.Max(100, timeoutMs)),
+                        SslOptions = new SslClientAuthenticationOptions
+                        {
+                            // 자체 서명 등 어떤 인증서든 받아들이고, 이름만 적어 둔다(TLS 평가는 다른 곳에서 한다).
+                            RemoteCertificateValidationCallback = (_, certificate, _, _) => { Capture(certificate, cert); return true; },
+                        },
+                    };
+                    httpsClient = new HttpClient(httpsHandler)
+                    {
+                        Timeout = Timeout.InfiniteTimeSpan,
+                        DefaultRequestVersion = HttpVersion.Version11,
+                        DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+                    };
+                    httpsClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 KetworkScanner");
+                    httpsClient.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "text/html,*/*;q=0.8");
+                    client = httpsClient;
+                }
+                else
                 {
-                    Timeout = Timeout.InfiniteTimeSpan,
-                    DefaultRequestVersion = HttpVersion.Version11,
-                    DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
-                };
-                client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 KetworkScanner");
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "text/html,*/*;q=0.8");
+                    client = SharedPlainHttpClient;
+                }
 
                 string host = addr.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? $"[{ip}]" : ip;
                 var uri = new Uri($"{(https ? "https" : "http")}://{host}:{port}/");
@@ -178,6 +213,11 @@ namespace KetworkScanner.Discovery.Fingerprint
             catch
             {
                 // 타임아웃/연결 거부/TLS 실패: 그때까지 모은 것만 쓴다.
+            }
+            finally
+            {
+                httpsClient?.Dispose();
+                httpsHandler?.Dispose();
             }
 
             if (!any && cert.SubjectCn == null && cert.DnsNames.Count == 0) return null;

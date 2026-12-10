@@ -17,7 +17,7 @@ This information describes devices on the network you are scanning. It may indir
 
 ## 2. Where the data is stored
 
-All scan results, history, inventory, settings and reports are stored **locally** in your user profile folder (`%APPDATA%\KetworkScanner` on Windows, or the package-private folder of the Microsoft Store version). Passwords and tokens you enter for uploads or e-mail are stored in the operating-system credential store or in an encrypted file in that folder, never in plain text.
+All scan results, history, inventory, settings and reports are stored **locally** in your user profile folder (`%APPDATA%\KetworkScanner` on Windows, the package-private folder of the Microsoft Store version, `~/Library/Application Support/KetworkScanner` on macOS, `~/.config/KetworkScanner` on Linux, or the app-private internal storage folder on Android). Passwords and tokens you enter for uploads or e-mail are stored in the operating-system credential store or in an encrypted file in that folder, never in plain text.
 
 The developer has **no access** to this data. The App contains no analytics, advertising or telemetry, and never sends scan results to the developer.
 
@@ -31,11 +31,12 @@ No other network traffic leaves your computer except the scan probes you start.
 
 ## 4. Permissions
 
-The App declares the Windows capabilities `internetClient` and `privateNetworkClientServer` (to scan your local network and reach the servers you configure) and `runFullTrust` (it is a classic desktop application).
+- **Windows (Microsoft Store)**: `internetClient` and `privateNetworkClientServer` (to scan your local network and reach the servers you configure) and `runFullTrust` (classic desktop application).
+- **Android**: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE` (to scan your local Wi-Fi network and receive mDNS/SSDP discovery responses), plus `REQUEST_INSTALL_PACKAGES` (used only when you install a verified APK update downloaded from GitHub Releases).
 
 ## 5. Your control
 
-You can delete all data at any time by removing the user profile folder named above or by uninstalling the App (the Microsoft Store version removes its package-private data on uninstall). Uploaded reports and notifications live on the servers you configured and are governed by their operators.
+You can delete all data at any time by removing the user profile folder named above or by uninstalling the App (the Microsoft Store and Android versions remove their app-private data on uninstall). Uploaded reports and notifications live on the servers you configured and are governed by their operators.
 
 ## 6. Children
 
@@ -43,7 +44,7 @@ The App is a professional network administration tool and is not directed at chi
 
 ## 7. Changes and contact
 
-Changes to this policy are published at the same address as this document and noted in the App's change log. Questions: open an issue at https://github.com/MinaryHub/KetworkScanner/issues.
+Changes to this policy are published at the same address as this document and noted in the App's change log. Questions: open an issue at https://github.com/MinaryHub/NetworkScanner/issues.
 
 ---
 
@@ -66,7 +67,7 @@ KetworkScanner(이하 "앱")는 **minary**가 배포하는 네트워크 인벤�
 
 ## 2. 데이터 저장 위치
 
-스캔 결과, 이력, 인벤토리, 설정, 보고서는 모두 사용자 프로필 폴더(Windows `%APPDATA%\KetworkScanner`, Microsoft Store 버전은 패키지 전용 폴더)에 **로컬로** 저장됩니다. 업로드·메일용 비밀번호와 토큰은 운영체제 자격 증명 저장소 또는 암호화된 파일에만 저장되며 평문으로 기록되지 않습니다.
+스캔 결과, 이력, 인벤토리, 설정, 보고서는 모두 사용자 프로필 폴더(Windows `%APPDATA%\KetworkScanner`, Microsoft Store 버전은 패키지 전용 폴더, macOS `~/Library/Application Support/KetworkScanner`, Linux `~/.config/KetworkScanner`, Android 앱 전용 내부 저장소)에 **로컬로** 저장됩니다. 업로드·메일용 비밀번호와 토큰은 운영체제 자격 증명 저장소 또는 암호화된 파일에만 저장되며 평문으로 기록되지 않습니다.
 
 개발자는 이 데이터에 **접근할 수 없습니다.** 앱에는 분석·광고·원격 측정 기능이 없으며, 스캔 결과를 개발자에게 보내지 않습니다.
 
@@ -80,11 +81,12 @@ KetworkScanner(이하 "앱")는 **minary**가 배포하는 네트워크 인벤�
 
 ## 4. 권한
 
-앱은 Windows 기능 `internetClient`, `privateNetworkClientServer`(로컬 네트워크 스캔과 사용자가 설정한 서버 접속)와 `runFullTrust`(일반 데스크톱 앱)를 선언합니다.
+- **Windows (Microsoft Store)**: `internetClient`, `privateNetworkClientServer`(로컬 네트워크 스캔과 사용자가 설정한 서버 접속), `runFullTrust`(일반 데스크톱 앱).
+- **Android**: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`(로컬 Wi-Fi 네트워크 스캔 및 mDNS/SSDP 발견 수신), `REQUEST_INSTALL_PACKAGES`(GitHub Releases에서 해시 검증을 거쳐 내려받은 APK 업데이트를 설치할 때만 사용).
 
 ## 5. 사용자의 통제
 
-위 사용자 프로필 폴더를 삭제하거나 앱을 제거하면 모든 데이터가 삭제됩니다(Microsoft Store 버전은 제거 시 패키지 전용 데이터가 함께 삭제됩니다). 업로드한 보고서와 알림은 사용자가 설정한 서버에 남으며 해당 서버 운영자의 정책을 따릅니다.
+위 사용자 프로필 폴더를 삭제하거나 앱을 제거하면 모든 데이터가 삭제됩니다(Microsoft Store 및 Android 버전은 제거 시 앱 전용 데이터가 함께 삭제됩니다). 업로드한 보고서와 알림은 사용자가 설정한 서버에 남으며 해당 서버 운영자의 정책을 따릅니다.
 
 ## 6. 아동
 
@@ -92,4 +94,4 @@ KetworkScanner(이하 "앱")는 **minary**가 배포하는 네트워크 인벤�
 
 ## 7. 변경과 문의
 
-이 방침의 변경 사항은 같은 주소에 게시하고 앱의 변경 이력에 기록합니다. 문의: https://github.com/MinaryHub/KetworkScanner/issues
+이 방침의 변경 사항은 같은 주소에 게시하고 앱의 변경 이력에 기록합니다. 문의: https://github.com/MinaryHub/NetworkScanner/issues

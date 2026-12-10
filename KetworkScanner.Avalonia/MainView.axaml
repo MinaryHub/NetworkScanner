@@ -1,0 +1,141 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:l="clr-namespace:KetworkScanner.Avalonia.Helpers"
+             mc:Ignorable="d" d:DesignWidth="1360" d:DesignHeight="800"
+             x:Class="KetworkScanner.Avalonia.MainView"
+             Background="{StaticResource MistBrush}"
+             Loaded="MainView_Loaded"
+             SizeChanged="MainView_SizeChanged">
+    <!-- 데스크톱(넓은 화면: 좌측 220px 사이드바)과 모바일/좁은 창(상단 헤더 + 하단 5탭 바)을 하나의 ContentArea로 공유한다. -->
+    <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="Auto,*">
+        <!-- 모바일/컴팩트 상단 네이비 헤더 (폭 < 780px 일 때 표시) -->
+        <Border Grid.Row="0" Grid.ColumnSpan="2" Name="CompactTopBar" Background="{StaticResource NavyBrush}" Padding="12,8" IsVisible="False">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Image Source="avares://KetworkScanner.Avalonia/Assets/logo.png" Width="22" Height="22" />
+                    <TextBlock FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center">KetworkScanner</TextBlock>
+                    <TextBlock Name="TbVersionCompact" Foreground="{StaticResource SideMutedBrush}" FontSize="11" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Border Background="{StaticResource NavyRaisedBrush}" CornerRadius="6" Padding="8,4" IsVisible="{Binding #TbAlertsCompact.IsVisible}">
+                        <TextBlock Name="TbAlertsCompact" Foreground="#FFF28B82" FontSize="11" IsVisible="False" />
+                    </Border>
+                    <Border Background="{StaticResource NavyRaisedBrush}" CornerRadius="6" Padding="8,4" IsVisible="{Binding #TbOutboxCompact.IsVisible}">
+                        <TextBlock Name="TbOutboxCompact" Foreground="#FFF5B23B" FontSize="11" IsVisible="False" />
+                    </Border>
+                    <Button Name="BtnUpdateCompact" Classes="primary" Click="BtnUpdate_Click" IsVisible="False" MinHeight="30" Padding="10,0">
+                        <TextBlock Name="TbUpdateCompact" FontSize="11" Foreground="White" Text="{l:Tr Key=update.button}" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 와이드 좌측 사이드바 (폭 >= 780px 일 때 표시) -->
+        <Border Grid.Row="1" Grid.Column="0" Name="SidebarPane" Width="220" Background="{StaticResource NavyBrush}">
+            <Grid RowDefinitions="Auto,*,Auto" Margin="12,16">
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="10,2,10,18">
+                    <Image Source="avares://KetworkScanner.Avalonia/Assets/logo.png" Width="28" Height="28" />
+                    <TextBlock FontSize="15" FontWeight="Bold" Foreground="White" VerticalAlignment="Center">KetworkScanner</TextBlock>
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Spacing="4">
+                    <Button Name="BtnIPList" Classes="nav" Click="BtnIPList_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Image Source="avares://KetworkScanner.Avalonia/Assets/iplist.png" Width="18" Height="18" />
+                            <TextBlock VerticalAlignment="Center" Foreground="{Binding $parent[Button].Foreground}" Text="{l:Tr Key=nav.iplist}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="BtnHistory" Classes="nav" Click="BtnHistory_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Image Source="avares://KetworkScanner.Avalonia/Assets/save-file.png" Width="18" Height="18" />
+                            <TextBlock VerticalAlignment="Center" Foreground="{Binding $parent[Button].Foreground}" Text="{l:Tr Key=nav.history}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="BtnSetting" Classes="nav" Click="BtnSetting_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Image Source="avares://KetworkScanner.Avalonia/Assets/settings.png" Width="18" Height="18" />
+                            <TextBlock VerticalAlignment="Center" Foreground="{Binding $parent[Button].Foreground}" Text="{l:Tr Key=nav.settings}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="BtnPortInfo" Classes="nav" Click="BtnPortInfo_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Image Source="avares://KetworkScanner.Avalonia/Assets/keyring.png" Width="18" Height="18" />
+                            <TextBlock VerticalAlignment="Center" Foreground="{Binding $parent[Button].Foreground}" Text="{l:Tr Key=nav.portinfo}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="BtnGuide" Classes="nav" Click="BtnGuide_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Image Source="avares://KetworkScanner.Avalonia/Assets/info.png" Width="18" Height="18" />
+                            <TextBlock VerticalAlignment="Center" Foreground="{Binding $parent[Button].Foreground}" Text="{l:Tr Key=nav.guide}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <StackPanel Grid.Row="2" Spacing="10">
+                    <!-- 열린 알림 수(0이면 숨김). 스캔이 끝나거나 이력 화면에서 상태를 바꾸면 갱신된다. -->
+                    <Border Background="{StaticResource NavyRaisedBrush}" CornerRadius="8" Padding="12,8" IsVisible="{Binding #TbAlerts.IsVisible}">
+                        <TextBlock Name="TbAlerts" Foreground="#FFF28B82" FontSize="12" TextWrapping="Wrap" IsVisible="False" />
+                    </Border>
+                    <!-- 전송에 실패해 outbox에 밀린 업로드 건수(0이면 숨김). -->
+                    <Border Background="{StaticResource NavyRaisedBrush}" CornerRadius="8" Padding="12,8" IsVisible="{Binding #TbOutbox.IsVisible}">
+                        <TextBlock Name="TbOutbox" Foreground="#FFF5B23B" FontSize="12" TextWrapping="Wrap" IsVisible="False" />
+                    </Border>
+                    <!-- 새 버전이 확인되면 표시되는 업데이트 버튼(평소에는 숨김). -->
+                    <Button Name="BtnUpdate" Classes="primary" Click="BtnUpdate_Click" IsVisible="False"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                        <TextBlock Name="TbUpdate" TextAlignment="Center" TextWrapping="Wrap" Foreground="White" Text="{l:Tr Key=update.button}" />
+                    </Button>
+                    <TextBlock Name="TbVersion" Foreground="{StaticResource SideMutedBrush}" FontSize="11" Margin="10,0">version</TextBlock>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 주 작업 화면 -->
+        <ContentControl Grid.Row="1" Grid.Column="1" Name="ContentArea" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+
+        <!-- 모바일/컴팩트 하단 5탭 내비게이션 바 (폭 < 780px 일 때 표시) -->
+        <Border Grid.Row="2" Grid.ColumnSpan="2" Name="BottomNavBar" Background="{StaticResource NavyBrush}" Padding="4,4" IsVisible="False">
+            <UniformGrid Columns="5">
+                <Button Name="BtnBottomIPList" Click="BtnIPList_Click" Background="Transparent" BorderThickness="0,2,0,0" BorderBrush="Transparent" CornerRadius="6" Padding="4,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Image Source="avares://KetworkScanner.Avalonia/Assets/iplist.png" Width="16" Height="16" HorizontalAlignment="Center" />
+                        <TextBlock FontSize="10" Foreground="{StaticResource SideTextBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{l:Tr Key=nav.iplist}" />
+                    </StackPanel>
+                </Button>
+                <Button Name="BtnBottomHistory" Click="BtnHistory_Click" Background="Transparent" BorderThickness="0,2,0,0" BorderBrush="Transparent" CornerRadius="6" Padding="4,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Image Source="avares://KetworkScanner.Avalonia/Assets/save-file.png" Width="16" Height="16" HorizontalAlignment="Center" />
+                        <TextBlock FontSize="10" Foreground="{StaticResource SideTextBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{l:Tr Key=nav.history}" />
+                    </StackPanel>
+                </Button>
+                <Button Name="BtnBottomSetting" Click="BtnSetting_Click" Background="Transparent" BorderThickness="0,2,0,0" BorderBrush="Transparent" CornerRadius="6" Padding="4,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Image Source="avares://KetworkScanner.Avalonia/Assets/settings.png" Width="16" Height="16" HorizontalAlignment="Center" />
+                        <TextBlock FontSize="10" Foreground="{StaticResource SideTextBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{l:Tr Key=nav.settings}" />
+                    </StackPanel>
+                </Button>
+                <Button Name="BtnBottomPortInfo" Click="BtnPortInfo_Click" Background="Transparent" BorderThickness="0,2,0,0" BorderBrush="Transparent" CornerRadius="6" Padding="4,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Image Source="avares://KetworkScanner.Avalonia/Assets/keyring.png" Width="16" Height="16" HorizontalAlignment="Center" />
+                        <TextBlock FontSize="10" Foreground="{StaticResource SideTextBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{l:Tr Key=nav.portinfo}" />
+                    </StackPanel>
+                </Button>
+                <Button Name="BtnBottomGuide" Click="BtnGuide_Click" Background="Transparent" BorderThickness="0,2,0,0" BorderBrush="Transparent" CornerRadius="6" Padding="4,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Image Source="avares://KetworkScanner.Avalonia/Assets/info.png" Width="16" Height="16" HorizontalAlignment="Center" />
+                        <TextBlock FontSize="10" Foreground="{StaticResource SideTextBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{l:Tr Key=nav.guide}" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+        </Border>
+
+        <!-- 단일 뷰 플랫폼(Android 등)용 인앱 모달 오버레이 레이어 -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Grid.Column="0" Grid.ColumnSpan="2"
+                Name="OverlayBackdrop" Background="#730F1B2D" IsVisible="False">
+            <Grid Name="OverlayContainer" />
+        </Border>
+    </Grid>
+</UserControl>
