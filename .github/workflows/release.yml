@@ -25,6 +25,7 @@ permissions:
 
 env:
   DOTNET_VERSION: '10.0.x'
+  DOCKER_BUILD_RECORD_UPLOAD: 'false'
 
 jobs:
   version:
@@ -420,14 +421,27 @@ jobs:
     needs: [version, package, headless, docker, docker-collector, msix, android]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download GUI and Android artifacts
+        uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: KetworkScanner-*
+      - name: Download CLI and service artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: netscan-*
+      - name: Download MSIX artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: msix
+          path: artifacts/msix
       - name: Flatten
         shell: bash
         run: |
           mkdir -p release
           find artifacts -type f -exec cp {} release/ \;
+          rm -f release/SHA256SUMS.txt
           # 헤드리스 자체 업데이트(netscan update / 서비스) 및 Android APK 인앱 자동 업데이트가 검증에 쓰는 해시 목록.
           (cd release && sha256sum * > SHA256SUMS.txt)
           ls -la release
