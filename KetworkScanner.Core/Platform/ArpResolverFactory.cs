@@ -7,7 +7,7 @@ namespace KetworkScanner.Platform
         {
             if (OperatingSystem.IsWindows()) return new WindowsIpNetTableArpResolver();
             if (OperatingSystem.IsMacOS()) return new MacOSSysctlArpResolver();
-            if (OperatingSystem.IsLinux()) return new LinuxProcArpResolver();
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) return new LinuxProcArpResolver();
             return new NullArpResolver();
         }
     }

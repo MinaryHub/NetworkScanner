@@ -192,8 +192,7 @@ app.MapGet("/sites/{site}", (HttpRequest req, string site) =>
     if (!who.CanView(site)) return Results.Content(Dashboard.Forbidden(site, who), "text/html; charset=utf-8", null, StatusCodes.Status403Forbidden);
     var scans = store.ListScans(site, 50);
     var hosts = scans.Count > 0 ? store.ListHosts(scans[0].Id) : Array.Empty<HostRow>();
-    SiteSummary? summary = store.ListSites(tokens.Sites).FirstOrDefault(s => string.Equals(s.Site, site, StringComparison.OrdinalIgnoreCase));
-    (long, string)? report = summary?.LatestReportId is long rid && summary.LatestReportKind != null ? (rid, summary.LatestReportKind) : null;
+    (long, string)? report = store.GetLatestReport(site);
     return Results.Content(Dashboard.Site(site, scans, hosts, report, who), "text/html; charset=utf-8");
 });
 

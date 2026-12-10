@@ -6,11 +6,11 @@ It ships as:
 
 | Front-end | Binary | Platforms |
 |---|---|---|
-| GUI ([Avalonia](https://avaloniaui.net)) | `KetworkScanner.Avalonia` | Windows x64/arm64, macOS arm64/x64, Linux x64/arm64 |
-| CLI | `netscan` | same, plus a Docker image |
+| GUI ([Avalonia](https://avaloniaui.net)) | `KetworkScanner.Avalonia` / `KetworkScanner.Android` | Windows x64/arm64, macOS arm64/x64, Linux x64/arm64, Android 8.0+ (ARM64/x64 APK) |
+| CLI | `netscan` | Windows, macOS, Linux (x64/arm64), plus a Docker image |
 | Headless scheduler | `netscan-service` | Windows Service, systemd, launchd, foreground |
 
-All three share one engine, `KetworkScanner.Core`. The UI is available in English (default) and Korean; the in-app user guide also has Japanese and Chinese.
+All front-ends share one engine, `KetworkScanner.Core`. The UI is available in English (default) and Korean.
 
 ## Download
 
@@ -21,6 +21,7 @@ Grab the file for your OS from the **[Releases page](../../releases/latest)**.
 | Windows x64 / arm64 | `KetworkScanner-win-Setup.exe` / `KetworkScanner-win-arm64-Setup.exe` (or the `-Portable.zip`) | `netscan-<ver>-win-x64.zip`, `…-win-arm64.zip` |
 | macOS Apple Silicon / Intel | `KetworkScanner-osx-Setup.pkg` / `KetworkScanner-osx-x64-Setup.pkg` | `netscan-<ver>-osx-arm64.tar.gz`, `…-osx-x64.tar.gz` |
 | Linux x64 / arm64 | `KetworkScanner-linux.AppImage` / `KetworkScanner-linux-arm64.AppImage` | `netscan-<ver>-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` |
+| Android 8.0+ (ARM64 / x64) | `KetworkScanner-<ver>-android.apk` | — |
 | Docker | — | `ghcr.io/<owner>/netscan:<ver>` (CLI), `ghcr.io/<owner>/netscan-collector:<ver>` (collector) |
 
 The `*.nupkg`, `RELEASES*`, `assets.*.json` and `releases.*.json` files are Velopack's auto-update feed; you don't need them.
@@ -48,7 +49,8 @@ The `*.nupkg`, `RELEASES*`, `assets.*.json` and `releases.*.json` files are Velo
 | Path | Description |
 |---|---|
 | `KetworkScanner.Core/` | Engine and all shared logic (`net10.0`, no UI dependency) |
-| `KetworkScanner.Avalonia/` | GUI |
+| `KetworkScanner.Avalonia/` | Desktop GUI (`net10.0`, shared cross-platform `MainView` + Views) |
+| `KetworkScanner.Android/` | Android app (`net10.0-android`, universal ARM64/x64 APK sharing `MainView`, bundled reference data, and in-app APK updater) |
 | `KetworkScanner.Cli/` | `netscan` command-line front-end |
 | `KetworkScanner.Service/` | `netscan-service` headless scheduler (Microsoft.Extensions.Hosting worker) |
 | `KetworkScanner.Collector/` | `netscan-collector` central report collector (ASP.NET Core minimal API + SQLite index + dashboard) |
@@ -60,18 +62,19 @@ The `*.nupkg`, `RELEASES*`, `assets.*.json` and `releases.*.json` files are Velo
 | `deploy/` | systemd unit, launchd plist, Windows service install/uninstall scripts, Dockerfiles for the CLI and the collector |
 | `tools/update-oui.sh` | Refreshes `data/ouiinfo.ini` from IEEE |
 
-Inside Core: `ScanEngine` (scan flow), `ScanServices` (pluggable `IPinger` / `IPortProber` / `IArpResolver` / `IHostNameResolver` / uploader / history), `Platform/` (native ARP readers), `Secrets/` (credential stores), `Upload/` (FTPS/SFTP/HTTPS + outbox), `History/` (SQLite), `Notifications/`, `AppSettingsStore` (`settings.json`), `CsvCodec`, `Localization`.
+Inside Core: `ScanEngine` (scan flow), `ScanServices` (pluggable `IPinger` / `IPortProber` / `IArpResolver` / `IHostNameResolver` / uploader / history), `Platform/` (native ARP readers), `Secrets/` (credential stores), `Upload/` (FTPS/SFTP/HTTPS + outbox), `History/` (SQLite), `Notifications/`, `Updates/` (`GitHubReleases`, `HeadlessUpdater`, `ApkUpdater`, `ReferenceDataUpdater`), `AppSettingsStore` (`settings.json`), `CsvCodec`, `Localization`.
 
 ## Requirements
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build. Release packages are self-contained and need no runtime.
-- Every project builds and runs on Windows, macOS and Linux; CI verifies all three.
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build (`dotnet workload install android` + JDK 21 + Android SDK only when building `KetworkScanner.Android`). Release packages are self-contained and need no runtime.
+- Every project in `KetworkScanner.sln` builds and runs on Windows, macOS and Linux; CI verifies all three plus the Android APK build.
 
 ## Build and run
 
 ```bash
-dotnet build KetworkScanner.sln                        # whole solution, any OS
-dotnet run --project KetworkScanner.Avalonia           # GUI
+dotnet build KetworkScanner.sln                        # whole desktop/CLI/service solution, any OS
+dotnet run --project KetworkScanner.Avalonia           # Desktop GUI
+dotnet publish KetworkScanner.Android/KetworkScanner.Android.csproj -c Release # Android APK (requires android workload)
 dotnet run --project KetworkScanner.Cli -- --help      # CLI
 dotnet run --project KetworkScanner.Service -- --run-once
 dotnet test KetworkScanner.Tests/KetworkScanner.Tests.csproj
@@ -121,7 +124,7 @@ docker run --rm --net=host --cap-add=NET_RAW ghcr.io/<owner>/netscan --range 10.
 - **Scan profiles**: *quick* (ping sweep only, 128 parallel), *standard* (your settings), *thorough* (top ~80 service ports added, identification + assessment on, slower timeouts). `--profile` on the CLI.
 - **Reports**: HTML, JSON and **PDF** (Korean-capable) from the GUI, `-o pdf --out file.pdf` on the CLI; scheduled scans save CSV + HTML + PDF.
 - **Operations**: settings export/import (no secrets inside), diagnostic bundle (`netscan diag` or Settings) for support, history retention (days) with daily rotating backups and restore.
-- **Automatic updates** (Settings → Updates): check every N hours, download in the background, install when the app closes or click *Restart now*; opt into pre-releases (beta). Portable and development builds (not installed through the Velopack installer) still check for new versions and show an *Update* button that opens the release page instead of installing. `Update.Repository` in `settings.json` (`owner/name`) points all updaters at a fork or an internal mirror. The headless binaries update themselves too: `netscan update` (or `netscan update check`), and `netscan-service` applies updates on its own when *Install automatically* is on — downloads are verified against the release's `SHA256SUMS.txt`, files are swapped in place on Linux/macOS (the service exits with code 75 so systemd/launchd restart it) and through a helper process on Windows (which restarts the service).
+- **Automatic updates** (Settings → Updates): check every N hours against `MinaryHub/NetworkScanner` (or custom `Update.Repository` `owner/repo`), download in the background, install when the app closes or click *Restart now*; opt into pre-releases (beta). On **Android**, `ApkUpdater` selects a matching ABI or universal `.apk` from GitHub Releases, verifies its ZIP magic header and SHA-256 hash against `SHA256SUMS.txt`, and launches the system package installer via `FileProvider`. Portable and development builds still check for new versions and show an *Update* button that opens the release page instead of installing. The headless binaries update themselves too: `netscan update` (or `netscan update check`), and `netscan-service` applies updates on its own when *Install automatically* is on — downloads are verified against the release's `SHA256SUMS.txt`, files are swapped in place on Linux/macOS (the service exits with code 75 so systemd/launchd restart it) and through a helper process on Windows (which restarts the service).
 
 ## Central collector (`netscan-collector`)
 
@@ -138,7 +141,7 @@ Several sites can report to one server: the collector (`KetworkScanner.Collector
 
 ## Runtime configuration / data files
 
-User data lives in a per-user folder that survives updates: `%APPDATA%\KetworkScanner` on Windows, `~/Library/Application Support/KetworkScanner` on macOS, `~/.config/KetworkScanner` on Linux. (Data an older macOS build left in `~/.config/KetworkScanner` is copied over on first start.)
+User data lives in a per-user folder that survives updates: `%APPDATA%\KetworkScanner` on Windows, `~/Library/Application Support/KetworkScanner` on macOS, `~/.config/KetworkScanner` on Linux, and app-private storage (`<FilesDir>/.config/KetworkScanner`) on Android. (Data an older macOS build left in `~/.config/KetworkScanner` is copied over on first start.)
 
 | File | Purpose |
 |---|---|
@@ -152,7 +155,7 @@ User data lives in a per-user folder that survives updates: `%APPDATA%\KetworkSc
 | `data/` | Reference data downloaded by the automatic refresh (`reservedports.ini`, `prohibitports.ini`, `vulnrules.json`, `ouiinfo*.ini`) plus `refdata.json` with their versions and the last check time. A newer bundled copy (after an app update) takes precedence. |
 | `known_hosts` | Pinned SFTP host keys. (Per-IP notes typed into the IP list are stored in `history.db`; an old `annotations.ini` is imported once and renamed `*.migrated`.) |
 
-The bundled reference files (`ouiinfo*.ini`, `reservedports.ini`, `prohibitports.ini`, `vulnrules.json`, `refdata.json`) are resolved next to the executable. **Automatic refresh** (Settings → Updates, on by default, every 24 h): the app, CLI (`netscan refdata`, and before a scan with `--use-settings`) and service compare `data/refdata.json` in the GitHub repository with the files in use and download only the ones that changed, verifying size and SHA-256 and sanity-checking the content before swapping them in. The repository itself is refreshed weekly by the *Refresh reference data* workflow (`tools/update-ports.sh` from the IANA registry, `tools/update-oui.sh` from IEEE, `tools/refdata-manifest.sh`). The Ref. Ports screen shows the data versions and has an *Update now* button; `ReferenceData.SourceUrl` in `settings.json` points at a mirror.
+The bundled reference files (`ouiinfo*.ini`, `reservedports.ini`, `prohibitports.ini`, `vulnrules.json`, `refdata.json`) are resolved next to the executable (or extracted from APK assets to `<FilesDir>/bundled-data` on Android). **Automatic refresh** (Settings → Updates, on by default, every 24 h): the app, CLI (`netscan refdata`, and before a scan with `--use-settings`) and service compare `data/refdata.json` in the GitHub repository with the files in use and download only the ones that changed, verifying size and SHA-256 and sanity-checking the content before swapping them in. The repository itself is refreshed weekly by the *Refresh reference data* workflow (`tools/update-ports.sh` from the IANA registry, `tools/update-oui.sh` from IEEE, `tools/refdata-manifest.sh`). The Ref. Ports screen shows the data versions and has an *Update now* button; `ReferenceData.SourceUrl` in `settings.json` points at a mirror.
 
 ## Upload and notifications
 
@@ -181,7 +184,7 @@ Before the first Store submission set the identity values from Partner Center �
 
 ## Releases
 
-Pushing a `v*.*.*` tag runs `.github/workflows/release.yml`, which runs the tests, then builds GUI installers for six RIDs, CLI + service archives, two multi-arch Docker images (`netscan` CLI and `netscan-collector`), and attaches everything to a GitHub Release. If these repository secrets exist the binaries are signed (and notarized on macOS): `WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PASSWORD`, `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `MACOS_KEYCHAIN_PASSWORD`, `MACOS_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`. `build-and-test.yml` builds the solution and runs the Core and CLI tests on Windows, macOS and Linux for every push (collector tests and a vulnerable-package check on Linux) and builds both Docker images; the Velopack packaging job runs only on manual dispatch.
+Pushing a `v*.*.*` tag runs `.github/workflows/release.yml`, which runs the tests, then builds GUI installers for six desktop RIDs, a signed universal Android APK (`KetworkScanner-<version>-android.apk`), CLI + service archives, Microsoft Store MSIX packages, two multi-arch Docker images (`netscan` CLI and `netscan-collector`), generates `SHA256SUMS.txt` across all release assets, and attaches everything to a GitHub Release. Optional code-signing secrets: `WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PASSWORD`, `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `MACOS_KEYCHAIN_PASSWORD`, `MACOS_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`, and for consistent Android upgrade signing: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (if unset, an ephemeral release keystore is generated so the APK remains installable). `build-and-test.yml` builds the solution, runs Core/CLI/Collector tests and vulnerable-package checks, verifies the Android APK build, and builds both Docker images on every push.
 
 ## Known limitations
 

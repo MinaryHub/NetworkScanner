@@ -46,20 +46,22 @@ namespace KetworkScanner
 
         private static string? ClassifyKey(string? vendor, string? openPorts)
         {
-            string v = (vendor ?? "").ToLowerInvariant();
-            foreach (var (keyword, categoryKey) in VendorRules)
+            if (!string.IsNullOrEmpty(vendor))
             {
-                if (v.Contains(keyword)) return categoryKey;
+                foreach (var (keyword, categoryKey) in VendorRules)
+                {
+                    if (vendor.Contains(keyword, System.StringComparison.OrdinalIgnoreCase)) return categoryKey;
+                }
             }
 
-            // 제조사로 못 맞추면 열린 포트로 대략 추정한다.
-            var ports = new HashSet<int>(Network.ProbeExtensions.ParsePorts(openPorts));
-            if (ports.Contains(9100) || ports.Contains(515) || ports.Contains(631)) return "dev.printer";
-            if (ports.Contains(554)) return "dev.cctv";
-            if (ports.Contains(3389)) return "dev.windowspc";
-            if (ports.Contains(445) || ports.Contains(139)) return "dev.winshare";
-            if (ports.Contains(22)) return "dev.server";
-            if (ports.Contains(80) || ports.Contains(443)) return "dev.web";
+            // 제조사로 못 맞추면 열린 포트로 대략 추정한다(힙 할당 없는 Span 스캔).
+            if (string.IsNullOrEmpty(openPorts)) return null;
+            if (Network.ProbeExtensions.ContainsPort(openPorts, 9100) || Network.ProbeExtensions.ContainsPort(openPorts, 515) || Network.ProbeExtensions.ContainsPort(openPorts, 631)) return "dev.printer";
+            if (Network.ProbeExtensions.ContainsPort(openPorts, 554)) return "dev.cctv";
+            if (Network.ProbeExtensions.ContainsPort(openPorts, 3389)) return "dev.windowspc";
+            if (Network.ProbeExtensions.ContainsPort(openPorts, 445) || Network.ProbeExtensions.ContainsPort(openPorts, 139)) return "dev.winshare";
+            if (Network.ProbeExtensions.ContainsPort(openPorts, 22)) return "dev.server";
+            if (Network.ProbeExtensions.ContainsPort(openPorts, 80) || Network.ProbeExtensions.ContainsPort(openPorts, 443)) return "dev.web";
 
             return null;
         }

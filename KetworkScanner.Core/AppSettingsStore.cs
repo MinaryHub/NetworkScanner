@@ -209,18 +209,23 @@ namespace KetworkScanner
 
         // ---------------------------------------------------------------- 내보내기 / 가져오기
 
-        // 설정+대역을 JSON 파일로 내보낸다. 비밀(비밀번호/토큰)은 포함되지 않는다.
-        public static void Export(string path)
+        // 설정+대역을 JSON 문자열/파일로 내보낸다. 비밀(비밀번호/토큰)은 포함되지 않는다.
+        public static string ExportJson()
         {
             SettingsDocument doc;
             lock (Lock) doc = ReadDocument() ?? new SettingsDocument();
-            File.WriteAllText(path, JsonSerializer.Serialize(doc, JsonOptions), new UTF8Encoding(false));
+            return JsonSerializer.Serialize(doc, JsonOptions);
+        }
+
+        public static void Export(string path)
+        {
+            File.WriteAllText(path, ExportJson(), new UTF8Encoding(false));
         }
 
         // 내보낸 JSON을 읽어 현재 설정을 덮어쓴다(컬럼 너비·고지 확인은 현재 값 유지). 비밀은 건드리지 않는다.
-        public static SettingsDocument Import(string path)
+        public static SettingsDocument ImportJson(string json)
         {
-            var incoming = JsonSerializer.Deserialize<SettingsDocument>(File.ReadAllText(path, Encoding.UTF8), JsonOptions)
+            var incoming = JsonSerializer.Deserialize<SettingsDocument>(json, JsonOptions)
                            ?? throw new InvalidDataException("not a settings file");
             incoming.Settings ??= new AppSettingsData();
             incoming.ScanRanges ??= new List<ScanRangeInfo>();
@@ -236,6 +241,9 @@ namespace KetworkScanner
             }
             return incoming;
         }
+
+        public static SettingsDocument Import(string path)
+            => ImportJson(File.ReadAllText(path, Encoding.UTF8));
 
         // ---------------------------------------------------------------- 레거시 ini 변환
 

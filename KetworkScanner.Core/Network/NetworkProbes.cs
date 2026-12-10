@@ -204,18 +204,41 @@ namespace KetworkScanner.Network
         }
 
         // ICMP에 응답하지 않는 호스트(방화벽 뒤의 서버/프린터/IoT 등)를 놓치지 않도록 대표 포트에 TCP 연결을
-        // 시도해 하나라도 열려 있으면 살아있는 것으로 본다. 열린 포트가 나오는 즉시 반환한다.
+        // 시도해 하나라도 열려 있으면 살아있는 것으로 본다. 열린 포트가 나오는 즉시 나머지 소켓 연결을 취소하고 반환한다.
         public static async Task<bool> IsAliveByTcpAsync(this IPortProber prober, string ip, IReadOnlyList<int> ports,
             int timeoutMs, CancellationToken ct)
         {
+            if (ports.Count == 0) return false;
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var pending = new List<Task<bool>>(ports.Count);
-            foreach (int port in ports) pending.Add(prober.IsOpenAsync(ip, port, timeoutMs, ct));
+            foreach (int port in ports) pending.Add(prober.IsOpenAsync(ip, port, timeoutMs, linkedCts.Token));
 
             while (pending.Count > 0)
             {
                 Task<bool> finished = await Task.WhenAny(pending).ConfigureAwait(false);
                 pending.Remove(finished);
-                if (await finished.ConfigureAwait(false)) return true;
+                if (await finished.ConfigureAwait(false))
+                {
+                    linkedCts.Cancel();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // "22/80/443/" 같은 포트 문자열에 특정 포트가 들어 있는지 배열/집합 할당 없이 O(L)로 검사한다.
+        public static bool ContainsPort(string? field, int targetPort)
+        {
+            if (string.IsNullOrEmpty(field) || targetPort < 1 || targetPort > 65535) return false;
+            ReadOnlySpan<char> span = field.AsSpan();
+            int i = 0;
+            while (i < span.Length)
+            {
+                while (i < span.Length && (span[i] == '/' || span[i] == ',' || span[i] == ' ')) i++;
+                if (i >= span.Length) break;
+                int start = i;
+                while (i < span.Length && span[i] != '/' && span[i] != ',' && span[i] != ' ') i++;
+                if (int.TryParse(span.Slice(start, i - start), out int p) && p == targetPort) return true;
             }
             return false;
         }
@@ -231,8 +254,17 @@ namespace KetworkScanner.Network
         {
             var list = new List<int>();
             if (string.IsNullOrEmpty(field)) return list;
-            foreach (string token in field.Split(new[] { '/', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
-                if (int.TryParse(token, out int p) && p >= 1 && p <= 65535 && !list.Contains(p)) list.Add(p);
+            ReadOnlySpan<char> span = field.AsSpan();
+            int i = 0;
+            while (i < span.Length)
+            {
+                while (i < span.Length && (span[i] == '/' || span[i] == ',' || span[i] == ' ')) i++;
+                if (i >= span.Length) break;
+                int start = i;
+                while (i < span.Length && span[i] != '/' && span[i] != ',' && span[i] != ' ') i++;
+                if (int.TryParse(span.Slice(start, i - start), out int p) && p >= 1 && p <= 65535 && !list.Contains(p))
+                    list.Add(p);
+            }
             return list;
         }
     }

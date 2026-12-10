@@ -37,6 +37,7 @@ namespace KetworkScanner.Discovery.Multicast
         public async Task<IReadOnlyDictionary<string, IReadOnlyList<Fact>>> DiscoverAsync(int timeoutMs, CancellationToken ct)
         {
             var responses = new List<DnsCodec.Response>();
+            var liveGraph = new Graph();
             try
             {
                 if (timeoutMs <= 0) return new Dictionary<string, IReadOnlyList<Fact>>();
@@ -57,6 +58,7 @@ namespace KetworkScanner.Discovery.Multicast
                         if (d == null) break;
                         if (!DnsCodec.TryParseResponse(d.Value.Data, out DnsCodec.Response r) || !r.IsResponse) continue;
                         responses.Add(r);
+                        liveGraph.AddResponse(r);
                         foreach (DnsCodec.Record rec in r.Answers)
                         {
                             if (rec.Type != DnsCodec.TypePtr || !rec.Name.Equals(ServiceEnumeration, StringComparison.OrdinalIgnoreCase)) continue;
@@ -65,7 +67,7 @@ namespace KetworkScanner.Discovery.Multicast
                         }
                     }
                 }
-                if (deadline.IsCancellationRequested) return FactsFromResponses(responses);
+                if (deadline.IsCancellationRequested) return FactsFromGraph(liveGraph);
 
                 // 2단계: 종류별 PTR 질의(두 번), 답이 올 때마다 SRV/TXT/A/AAAA 후속 질의
                 var ptrQuestions = types.Select(t => (t, DnsCodec.TypePtr)).ToList();
@@ -79,15 +81,16 @@ namespace KetworkScanner.Discovery.Multicast
                     if (d == null) break;
                     if (!DnsCodec.TryParseResponse(d.Value.Data, out DnsCodec.Response r) || !r.IsResponse) continue;
                     responses.Add(r);
+                    liveGraph.AddResponse(r);
 
-                    List<(string, ushort)> followUps = FollowUpQuestions(responses, asked);
+                    List<(string, ushort)> followUps = FollowUpQuestions(liveGraph, asked);
                     if (followUps.Count > 0) await SendBatchedAsync(sockets, followUps, deadline.Token).ConfigureAwait(false);
                 }
                 try { await resend.ConfigureAwait(false); } catch { }
             }
             catch (OperationCanceledException) { }
             catch { }
-            return FactsFromResponses(responses);
+            return FactsFromGraph(liveGraph);
         }
 
         private static async Task ResendAfterAsync(MulticastSocketSet sockets, List<(string, ushort)> questions, int delayMs, CancellationToken ct)
@@ -111,9 +114,11 @@ namespace KetworkScanner.Discovery.Multicast
 
         // 지금까지 모인 레코드를 보고, SRV/TXT가 없는 인스턴스와 A가 없는 SRV 대상에 대해 아직 안 물어본 질의를 만든다.
         internal static List<(string, ushort)> FollowUpQuestions(IEnumerable<DnsCodec.Response> responses, HashSet<string> asked)
+            => FollowUpQuestions(Graph.Build(responses), asked);
+
+        internal static List<(string, ushort)> FollowUpQuestions(Graph g, HashSet<string> asked)
         {
             var list = new List<(string, ushort)>();
-            Graph g = Graph.Build(responses);
             foreach (Instance inst in g.Instances.Values)
             {
                 if (inst.Target == null && asked.Add("SRV " + inst.FullName))
@@ -189,51 +194,61 @@ namespace KetworkScanner.Discovery.Multicast
             public static Graph Build(IEnumerable<DnsCodec.Response> responses)
             {
                 var g = new Graph();
-                foreach (DnsCodec.Response r in responses)
+                foreach (DnsCodec.Response r in responses) g.AddResponse(r);
+                return g;
+            }
+
+            public void AddResponse(DnsCodec.Response r)
+            {
+                ProcessRecords(r.Answers);
+                ProcessRecords(r.Authority);
+                ProcessRecords(r.Additional);
+            }
+
+            private void ProcessRecords(IReadOnlyList<DnsCodec.Record> records)
+            {
+                for (int idx = 0; idx < records.Count; idx++)
                 {
-                    foreach (DnsCodec.Record rec in r.Answers.Concat(r.Authority).Concat(r.Additional))
+                    DnsCodec.Record rec = records[idx];
+                    switch (rec.Type)
                     {
-                        switch (rec.Type)
-                        {
-                            case DnsCodec.TypePtr:
-                                if (rec.Name.Equals(ServiceEnumeration, StringComparison.OrdinalIgnoreCase) || rec.Data.Length == 0) break;
-                                if (TrySplitInstance(rec.Data, out string lbl, out string svc))
+                        case DnsCodec.TypePtr:
+                            if (rec.Name.Equals(ServiceEnumeration, StringComparison.OrdinalIgnoreCase) || rec.Data.Length == 0) break;
+                            if (TrySplitInstance(rec.Data, out string lbl, out string svc))
+                            {
+                                Instance inst = GetInstance(rec.Data, lbl, svc);
+                                if (inst.ServiceType.Length == 0) inst.ServiceType = svc;
+                            }
+                            break;
+                        case DnsCodec.TypeSrv:
+                            {
+                                int colon = rec.Data.LastIndexOf(':');
+                                if (colon <= 0 || !TrySplitInstance(rec.Name, out string l2, out string s2)) break;
+                                Instance inst = GetInstance(rec.Name, l2, s2);
+                                inst.Target = rec.Data.Substring(0, colon).TrimEnd('.');
+                                if (int.TryParse(rec.Data.AsSpan(colon + 1), out int port)) inst.Port = port;
+                                break;
+                            }
+                        case DnsCodec.TypeTxt:
+                            {
+                                if (!TrySplitInstance(rec.Name, out string l3, out string s3)) break;
+                                Instance inst = GetInstance(rec.Name, l3, s3);
+                                foreach (string kv in rec.Data.Split(';', StringSplitOptions.RemoveEmptyEntries))
                                 {
-                                    Instance inst = g.GetInstance(rec.Data, lbl, svc);
-                                    if (inst.ServiceType.Length == 0) inst.ServiceType = svc;
+                                    int eq = kv.IndexOf('=');
+                                    if (eq <= 0) continue;
+                                    inst.Txt.TryAdd(kv.Substring(0, eq).Trim(), kv.Substring(eq + 1).Trim());
                                 }
                                 break;
-                            case DnsCodec.TypeSrv:
-                                {
-                                    int colon = rec.Data.LastIndexOf(':');
-                                    if (colon <= 0 || !TrySplitInstance(rec.Name, out string l2, out string s2)) break;
-                                    Instance inst = g.GetInstance(rec.Name, l2, s2);
-                                    inst.Target = rec.Data.Substring(0, colon).TrimEnd('.');
-                                    if (int.TryParse(rec.Data.AsSpan(colon + 1), out int port)) inst.Port = port;
-                                    break;
-                                }
-                            case DnsCodec.TypeTxt:
-                                {
-                                    if (!TrySplitInstance(rec.Name, out string l3, out string s3)) break;
-                                    Instance inst = g.GetInstance(rec.Name, l3, s3);
-                                    foreach (string kv in rec.Data.Split(';', StringSplitOptions.RemoveEmptyEntries))
-                                    {
-                                        int eq = kv.IndexOf('=');
-                                        if (eq <= 0) continue;
-                                        inst.Txt.TryAdd(kv.Substring(0, eq).Trim(), kv.Substring(eq + 1).Trim());
-                                    }
-                                    break;
-                                }
-                            case DnsCodec.TypeA:
-                                if (rec.Data.Length > 0) g.GetHost(rec.Name).A.AddIfMissing(rec.Data);
-                                break;
-                            case DnsCodec.TypeAaaa:
-                                if (rec.Data.Length > 0) g.GetHost(rec.Name).Aaaa.AddIfMissing(rec.Data);
-                                break;
-                        }
+                            }
+                        case DnsCodec.TypeA:
+                            if (rec.Data.Length > 0) GetHost(rec.Name).A.AddIfMissing(rec.Data);
+                            break;
+                        case DnsCodec.TypeAaaa:
+                            if (rec.Data.Length > 0) GetHost(rec.Name).Aaaa.AddIfMissing(rec.Data);
+                            break;
                     }
                 }
-                return g;
             }
 
             private Instance GetInstance(string full, string label, string svc)
@@ -273,9 +288,11 @@ namespace KetworkScanner.Discovery.Multicast
         private static readonly Regex MacPlain = new(@"^([0-9A-Fa-f]{12})@", RegexOptions.Compiled);
 
         internal static IReadOnlyDictionary<string, IReadOnlyList<Fact>> FactsFromResponses(IEnumerable<DnsCodec.Response> responses)
+            => FactsFromGraph(Graph.Build(responses));
+
+        internal static IReadOnlyDictionary<string, IReadOnlyList<Fact>> FactsFromGraph(Graph g)
         {
             var result = new Dictionary<string, IReadOnlyList<Fact>>(StringComparer.Ordinal);
-            Graph g = Graph.Build(responses);
 
             foreach (Host host in g.Hosts.Values)
             {

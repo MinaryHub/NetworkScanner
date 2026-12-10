@@ -16,6 +16,8 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <!-- Reports/PdfReport의 PDF 리포트 생성(MIT). 시스템 폰트에 의존하지 않도록 아래 나눔고딕을 임베드해 사용한다. -->
     <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <!-- PDFsharp가 끌어오는 전이 의존성 System.Security.Cryptography.Pkcs 8.0.1(GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx)을 보안 패치된 버전으로 고정 -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <!-- Capture/PassiveListener의 수동 패킷 수집(ARP/DHCP/mDNS/SSDP/NetBIOS/TCP SYN-ACK). PacketDotNet을 함께 끌어온다.
          런타임에 libpcap(macOS 기본 포함, Linux는 libpcap, Windows는 Npcap)과 캡처 권한이 없으면 IsAvailable=false로 조용히 비활성화된다. -->
     <PackageReference Include="SharpPcap" Version="6.3.1" />

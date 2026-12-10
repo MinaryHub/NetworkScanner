@@ -58,6 +58,10 @@
             <Setter Property="Background" Value="{StaticResource MistBrush}" />
             <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         </Style>
+        <Style Selector="UserControl">
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
         <Style Selector="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
         </Style>

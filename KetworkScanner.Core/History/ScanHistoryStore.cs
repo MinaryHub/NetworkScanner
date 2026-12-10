@@ -503,11 +503,11 @@ FROM hosts;";
                 var states = new Dictionary<string, HostState>();
                 using (var cmd = _conn.CreateCommand())
                 {
-                    cmd.CommandText = "SELECT ip, alive, mac, ports, has_prohibited FROM scan_hosts WHERE scan_id = @scan;";
+                    cmd.CommandText = "SELECT ip, alive, mac, ports, has_prohibited, risk_score FROM scan_hosts WHERE scan_id = @scan;";
                     cmd.Parameters.AddWithValue("@scan", scanId);
                     using var r = cmd.ExecuteReader();
                     while (r.Read())
-                        states[r.GetString(0)] = new HostState(r.GetInt64(1) != 0, r.GetString(2), r.GetString(3), r.GetInt64(4) != 0);
+                        states[r.GetString(0)] = new HostState(r.GetInt64(1) != 0, r.GetString(2), r.GetString(3), r.GetInt64(4) != 0, r.GetInt32(5));
                 }
                 return states;
             }
@@ -525,6 +525,28 @@ FROM hosts;";
                 object? v = cmd.ExecuteScalar();
                 return v is string s ? s : "";
             }
+        }
+
+        // 살아있는 여러 호스트의 가장 최근 사실 JSON을 한 번의 락 안에서 일괄 조회한다(2단계 병렬 스레드 경합 제거).
+        public Dictionary<string, string> GetLastFactsByIp(IReadOnlyCollection<string> ips)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (ips.Count == 0) return result;
+
+            lock (_gate)
+            {
+                ThrowIfDisposed();
+                using var cmd = _conn.CreateCommand();
+                cmd.CommandText = "SELECT facts FROM scan_hosts WHERE ip = @ip AND facts <> '' ORDER BY scan_id DESC LIMIT 1;";
+                var pIp = cmd.Parameters.Add("@ip", SqliteType.Text);
+                foreach (string ip in ips)
+                {
+                    pIp.Value = ip;
+                    if (cmd.ExecuteScalar() is string s && s.Length > 0)
+                        result[ip] = s;
+                }
+            }
+            return result;
         }
 
         // ---- 자산 승인 / 메타 ----

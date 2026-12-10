@@ -66,6 +66,36 @@ jobs:
           build-args: |
             VERSION=0.0.${{ github.run_number }}
 
+  android:
+    name: Build Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install .NET Android workload
+        run: dotnet workload install android
+      - name: Ensure Android SDK platform 36
+        shell: bash
+        run: |
+          SDKMGR=""
+          if [ -x "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMGR="$(command -v sdkmanager)"
+          fi
+          if [ ! -d "${ANDROID_HOME:-}/platforms/android-36" ] && [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null || true
+            "$SDKMGR" "platforms;android-36" "build-tools;35.0.0"
+          fi
+      - name: Publish Android APK
+        run: dotnet publish KetworkScanner.Android/KetworkScanner.Android.csproj --configuration Release -o publish-android
+
   build-avalonia:
     name: Package (Velopack) Avalonia app
     if: github.event_name == 'workflow_dispatch'

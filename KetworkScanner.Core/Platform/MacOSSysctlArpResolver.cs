@@ -40,6 +40,10 @@ namespace KetworkScanner.Platform
         [DllImport("libc", SetLastError = true)]
         private static extern int sysctl(int[] name, uint namelen, byte[]? oldp, ref nuint oldlenp, IntPtr newp, nuint newlen);
 
+        private const long CacheTtlMs = 500;
+        private sealed record CacheSnapshot(long TickCount64, byte[]? Buffer, string? FallbackText);
+        private CacheSnapshot? _cache;
+
         public string? Resolve(string ipv4)
         {
             try
@@ -47,18 +51,34 @@ namespace KetworkScanner.Platform
                 if (!IPAddress.TryParse(ipv4, out IPAddress? addr) || addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
                     return null;
 
-                byte[]? table = DumpArpTable();
-                if (table != null)
+                CacheSnapshot snap = GetOrLoadSnapshot();
+                if (snap.Buffer != null)
                 {
-                    return FindMac(table, addr.GetAddressBytes());
+                    Span<byte> target = stackalloc byte[4];
+                    if (addr.TryWriteBytes(target, out int w) && w == 4)
+                        return FindMac(snap.Buffer, target);
+                    return FindMac(snap.Buffer, addr.GetAddressBytes());
                 }
 
-                return ResolveViaArpCommand(ipv4);
+                return ParseArpCommandOutput(snap.FallbackText ?? "", ipv4);
             }
             catch
             {
                 return null;
             }
+        }
+
+        private CacheSnapshot GetOrLoadSnapshot()
+        {
+            long now = Environment.TickCount64;
+            CacheSnapshot? snap = System.Threading.Volatile.Read(ref _cache);
+            if (snap != null && now - snap.TickCount64 < CacheTtlMs) return snap;
+
+            byte[]? table = DumpArpTable();
+            string? fallback = table == null ? RunProcess("arp", "-an") : null;
+            var built = new CacheSnapshot(now, table, fallback);
+            System.Threading.Volatile.Write(ref _cache, built);
+            return built;
         }
 
         // sysctl 로 ARP 테이블을 통째로 읽는다. 실패하면 null.
@@ -140,12 +160,6 @@ namespace KetworkScanner.Platform
         }
 
         // 폴백: `arp -an` 출력 파싱. "? (192.168.0.1) at 0:23:aa:3a:82:ba on en0 ..."
-        private static string? ResolveViaArpCommand(string ipv4)
-        {
-            string output = RunProcess("arp", "-an");
-            return ParseArpCommandOutput(output, ipv4);
-        }
-
         internal static string? ParseArpCommandOutput(string output, string ipv4)
         {
             if (string.IsNullOrEmpty(output)) return null;

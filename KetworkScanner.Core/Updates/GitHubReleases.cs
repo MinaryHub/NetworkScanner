@@ -13,7 +13,8 @@ namespace KetworkScanner.Updates
     public sealed record ReleaseAsset(string Name, string DownloadUrl, long Size);
 
     // HtmlUrl: 브라우저용 릴리스 페이지(설치본이 아닌 실행에서 "다운로드 페이지 열기"에 쓴다).
-    public sealed record ReleaseInfo(Version Version, string Tag, bool Prerelease, DateTimeOffset PublishedAt, IReadOnlyList<ReleaseAsset> Assets, string HtmlUrl = "")
+    // ReleaseNotes: GitHub Release 본문(body). UI 툴팁이나 업데이트 안내에 요약 표시할 수 있다.
+    public sealed record ReleaseInfo(Version Version, string Tag, bool Prerelease, DateTimeOffset PublishedAt, IReadOnlyList<ReleaseAsset> Assets, string HtmlUrl = "", string ReleaseNotes = "")
     {
         public ReleaseAsset? FindAsset(Func<string, bool> predicate) => Assets.FirstOrDefault(a => predicate(a.Name));
     }
@@ -21,8 +22,8 @@ namespace KetworkScanner.Updates
     // GitHub Releases API에서 최신 릴리스를 읽는다(인증 없음, 분당 60회 제한 → 호출은 몇 시간에 한 번).
     public sealed class GitHubReleases
     {
-        // 저장소가 이전 이름(knoxxr/…)에서 옮겨졌다. 설정(Update.Repository)으로 포크/사내 미러를 지정할 수 있다.
-        public const string DefaultRepo = "MinaryHub/KetworkScanner";
+        // 제품명은 KetworkScanner이지만 실제 GitHub 저장소 경로는 MinaryHub/NetworkScanner이다. 설정(Update.Repository)으로 포크/사내 미러를 지정할 수 있다.
+        public const string DefaultRepo = "MinaryHub/NetworkScanner";
 
         public string Repo => _repo;
 
@@ -31,7 +32,7 @@ namespace KetworkScanner.Updates
 
         public GitHubReleases(string? repo = null, HttpClient? http = null)
         {
-            _repo = string.IsNullOrWhiteSpace(repo) ? DefaultRepo : repo;
+            _repo = string.IsNullOrWhiteSpace(repo) ? DefaultRepo : repo.Trim();
             _http = http ?? CreateClient();
         }
 
@@ -78,7 +79,8 @@ namespace KetworkScanner.Updates
                     && DateTimeOffset.TryParse(pa.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : DateTimeOffset.MinValue;
 
                 string html = r.TryGetProperty("html_url", out var hu) && hu.ValueKind == JsonValueKind.String ? hu.GetString() ?? "" : "";
-                var info = new ReleaseInfo(version, tag, pre, published, assets, html);
+                string notes = r.TryGetProperty("body", out var bd) && bd.ValueKind == JsonValueKind.String ? bd.GetString() ?? "" : "";
+                var info = new ReleaseInfo(version, tag, pre, published, assets, html, notes);
                 if (best == null || info.Version > best.Version) best = info;
             }
             return best;

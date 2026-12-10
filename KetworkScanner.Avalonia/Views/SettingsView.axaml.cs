@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using KetworkScanner.Alerts;
 using KetworkScanner.Avalonia.Helpers;
@@ -22,21 +23,14 @@ namespace KetworkScanner.Avalonia.Views
     public partial class SettingsView : UserControl
     {
         public ScanRangeList ScanRanges { get; } = new ScanRangeList();
-        // 데이터 인덱스(HourEnabled[i]) 기준 배열. 화면에는 00~23시 순서로 놓이지만 저장 레이아웃은 그대로다.
         private readonly CheckBox[] _hourCheckboxes = new CheckBox[24];
-
-        // 화면에 노출되지 않는 값(컬럼 너비, 고지 확인, 스캔 프로필 등)을 저장 시 잃지 않도록 마지막으로 읽은 설정을 보관한다.
         private AppSettingsData _loaded = new AppSettingsData();
-
-        // 심층 발견 서비스는 앱 시작 시 한 번 만들어지므로, 그때의 값과 달라지면 재시작 안내를 띄운다.
         private readonly string _startupDiscovery;
 
         public void MarkUsageNoticeAccepted() => _loaded.UsageNoticeAccepted = true;
 
-        // 설정이 저장될 때마다 발생. MainWindow가 엔진 옵션(동시성/상한)을 갱신하는 데 쓴다.
         public event Action<AppSettingsData>? SettingsSaved;
 
-        // "지금 백업"/진단 번들이 쓰는 이력 DB. MainWindow가 엔진과 같은 인스턴스를 넘겨준다(null이면 백업 불가).
         private ScanHistoryStore? _history;
 
         public SettingsView()
@@ -53,7 +47,6 @@ namespace KetworkScanner.Avalonia.Views
             BtnBackupNow.IsEnabled = history != null;
         }
 
-        // IP 목록 화면의 프로필 콤보에서 바꾼 값을 기억해 둔다(저장은 그쪽에서 이미 했고, 이 화면의 저장이 되돌리지 않도록).
         public void SetScanProfile(string name) => _loaded.ScanProfile = ScanProfiles.Name(ScanProfiles.Parse(name));
 
         // 화면은 00~23시 순서. 데이터 인덱스는 AppSettingsData.IsInScheduleHour와 같은 규칙(0시 → [23], h시 → [h-1])을 따른다.
@@ -63,13 +56,12 @@ namespace KetworkScanner.Avalonia.Views
         {
             for (int hour = 0; hour < 24; hour++)
             {
-                var checkBox = new CheckBox { Content = Localization.IsKorean ? $"{hour:D2}시" : $"{hour:D2}h", Margin = new global::Avalonia.Thickness(8, 2) };
+                var checkBox = new CheckBox { Content = Localization.IsKorean ? $"{hour:D2}시" : $"{hour:D2}h", Margin = new Thickness(8, 2) };
                 _hourCheckboxes[HourIndex(hour)] = checkBox;
                 HourCheckboxPanel.Children.Add(checkBox);
             }
         }
 
-        // 재시작이 필요한 발견 설정만 모은 비교용 문자열(이력 병합·타임아웃·이름 프로브는 저장 즉시 반영되므로 제외).
         private static string DiscoveryFingerprint(AppSettingsData d)
         {
             DiscoverySettings s = d.Discovery;
@@ -99,7 +91,7 @@ namespace KetworkScanner.Avalonia.Views
 
             UploadSettings up = data.Upload;
             ChkUseUpload.IsChecked = up.Enabled;
-            SelectByTag(CmbUploadProtocol, up.Protocol.ToString(), fallbackIndex: 1); // 못 찾으면 FTPS(explicit)
+            SelectByTag(CmbUploadProtocol, up.Protocol.ToString(), fallbackIndex: 1);
             TbUploadHost.Text = up.Host;
             TbUploadPort.Text = up.Port > 0 ? up.Port.ToString() : "";
             TbUploadUser.Text = up.User;
@@ -167,6 +159,7 @@ namespace KetworkScanner.Avalonia.Views
             ChkUpdateAutoApply.IsChecked = data.Update.AutoApply;
             ChkUpdatePrerelease.IsChecked = data.Update.IncludePrerelease;
             TbUpdateInterval.Text = data.Update.CheckIntervalHours.ToString();
+            TbUpdateRepo.Text = data.Update.Repository;
             ChkRefDataAuto.IsChecked = data.ReferenceData.AutoUpdate;
             TbRefDataInterval.Text = data.ReferenceData.CheckIntervalHours.ToString();
             UpdateUpdateToggles();
@@ -182,7 +175,6 @@ namespace KetworkScanner.Avalonia.Views
                     Enabled = ChkUseUpload.IsChecked == true,
                     Protocol = UploadSettings.ParseProtocol(SelectedTag(CmbUploadProtocol)),
                     Host = (TbUploadHost.Text ?? "").Trim(),
-                    // 비우면 0(프로토콜 기본 포트). 숫자가 아니면 -1로 두어 Validate()가 걸러내게 한다.
                     Port = ParsePort(TbUploadPort.Text, 0),
                     User = TbUploadUser.Text ?? "",
                     Password = TbUploadPassword.Text ?? "",
@@ -206,7 +198,6 @@ namespace KetworkScanner.Avalonia.Views
                     MailFrom = (TbMailFrom.Text ?? "").Trim(),
                     MailTo = (TbMailTo.Text ?? "").Trim(),
                 },
-                // 숫자가 아니면 -1로 두어 Validate()(또는 ValidateNumbers())가 걸러내게 한다. 조용히 기본값으로 바꾸지 않는다.
                 ScanParallelism = ParseInt(TbScanParallelism.Text),
                 MaxTargets = ParseInt(TbMaxTargets.Text),
                 SystemName = TbCurSystemName.Text ?? "",
@@ -265,6 +256,7 @@ namespace KetworkScanner.Avalonia.Views
                     AutoApply = ChkUpdateAutoApply.IsChecked == true,
                     IncludePrerelease = ChkUpdatePrerelease.IsChecked == true,
                     CheckIntervalHours = ParseInt(TbUpdateInterval.Text),
+                    Repository = (TbUpdateRepo.Text ?? "").Trim(),
                 },
                 ReferenceData = new ReferenceDataSettings
                 {
@@ -280,18 +272,15 @@ namespace KetworkScanner.Avalonia.Views
             return data;
         }
 
-        // 빈 칸이면 기본값, 숫자가 아니면 -1(검증에서 걸러짐).
         private static int ParsePort(string? text, int whenBlank)
         {
             if (string.IsNullOrWhiteSpace(text)) return whenBlank;
             return int.TryParse(text.Trim(), out int p) ? p : -1;
         }
 
-        // 숫자가 아니거나 비어 있으면 -1(검증에서 걸러짐).
         private static int ParseInt(string? text)
             => int.TryParse((text ?? "").Trim(), out int v) ? v : -1;
 
-        // Core의 Validate()가 다루지 않는 숫자 칸(최대 주소 수, 고위험 기준, 백업 개수)은 여기서 걸러낸다.
         private List<string> ValidateNumbers(AppSettingsData data)
         {
             var errors = new List<string>();
@@ -314,7 +303,6 @@ namespace KetworkScanner.Avalonia.Views
 
         private static string? SelectedTag(ComboBox combo) => (combo.SelectedItem as ComboBoxItem)?.Tag as string;
 
-        // Tag가 일치하는 항목을 고른다. 없으면 fallbackIndex(호출자가 명시)로 간다.
         private static void SelectByTag(ComboBox combo, string tag, int fallbackIndex)
         {
             for (int i = 0; i < combo.Items.Count; i++)
@@ -328,7 +316,6 @@ namespace KetworkScanner.Avalonia.Views
             combo.SelectedIndex = fallbackIndex;
         }
 
-        // 토큰은 HTTPS에서만, 평문 허용은 FTP에서만, 서버 지문(FTPS 인증서/SFTP 호스트 키)은 HTTPS가 아닐 때만 의미가 있다.
         private void CmbUploadProtocol_SelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
             if (TbUploadToken == null || ChkUploadAllowInsecure == null || TbUploadFingerprint == null) return;
@@ -338,7 +325,6 @@ namespace KetworkScanner.Avalonia.Views
             TbUploadFingerprint.IsEnabled = protocol != UploadProtocol.Https;
         }
 
-        // 자동 확인이 꺼져 있으면 백그라운드 다운로드/종료 시 설치는 일어날 수 없으므로 비활성 표시한다.
         private void ChkUpdateAutoCheck_Changed(object? sender, RoutedEventArgs e) => UpdateUpdateToggles();
 
         private void UpdateUpdateToggles()
@@ -354,7 +340,6 @@ namespace KetworkScanner.Avalonia.Views
 
         public string GetSystemName() => TbCurSystemName.Text ?? "";
 
-        // MainWindow가 IScanConfigProvider를 구현하기 위해 화면에 반영된 현재 설정값을 읽어올 때 사용한다.
         public AppSettingsData GetCurrentSettings() => CollectSettingsFromControls();
 
         private void SaveScanRanges()
@@ -363,8 +348,7 @@ namespace KetworkScanner.Avalonia.Views
             TbMsg.Text = Localization.T("msg.range.saved");
         }
 
-        // 검증을 통과한 경우에만 저장한다. 실패하면 오류 목록을 대화상자로 보여주고 저장하지 않는다.
-        private async System.Threading.Tasks.Task<bool> SaveSettingsAsync()
+        private async Task<bool> SaveSettingsAsync()
         {
             AppSettingsData data = CollectSettingsFromControls();
             List<string> errors = ValidateNumbers(data);
@@ -372,8 +356,7 @@ namespace KetworkScanner.Avalonia.Views
             if (errors.Count > 0)
             {
                 TbMsg.Text = Localization.T("settings.invalid.title");
-                if (TopLevel.GetTopLevel(this) is Window owner)
-                    await SimpleDialogs.ShowMessageAsync(owner, string.Join("\n", errors), Localization.T("settings.invalid.title"));
+                await SimpleDialogs.ShowMessageAsync(this, string.Join("\n", errors), Localization.T("settings.invalid.title"));
                 return false;
             }
 
@@ -397,19 +380,75 @@ namespace KetworkScanner.Avalonia.Views
             DgIPRange.ItemsSource = ScanRanges;
         }
 
+        // ---- 편의 기능: 현재 네트워크 대역 감지 / 포트 프리셋 / 예약 시간 일괄 선택 ----
+
+        private void BtnDetectSubnet_Click(object? sender, RoutedEventArgs e)
+        {
+            IReadOnlyList<ScanRangeInfo> detected = LocalNetworkInfo.GetAllLocalSubnetRanges();
+            if (detected.Count == 0)
+            {
+                TbMsg.Text = Localization.T("msg.subnet.none");
+                return;
+            }
+
+            var addedLabels = new List<string>();
+            foreach (ScanRangeInfo range in detected)
+            {
+                if (ScanRanges.AddItem(range))
+                    addedLabels.Add($"{range.StartIP}~{range.EndIP}");
+            }
+
+            if (addedLabels.Count > 0)
+            {
+                SaveScanRanges();
+                RefreshGrid();
+                TbMsg.Text = string.Format(Localization.T("msg.subnet.detected"), addedLabels.Count, string.Join(", ", addedLabels));
+            }
+            else
+            {
+                TbMsg.Text = string.Format(Localization.T("msg.subnet.exists"), $"{detected[0].StartIP}~{detected[0].EndIP}");
+            }
+        }
+
+        private void ApplyPortPreset(string ports)
+        {
+            TbPortsList.Text = ports;
+            ChkCheckPort.IsChecked = true;
+        }
+
+        private void BtnPresetCommon_Click(object? sender, RoutedEventArgs e) => ApplyPortPreset("22/80/443/445/3389/8080");
+        private void BtnPresetWeb_Click(object? sender, RoutedEventArgs e) => ApplyPortPreset("80/443/8000/8080/8443");
+        private void BtnPresetInfra_Click(object? sender, RoutedEventArgs e) => ApplyPortPreset("21/22/23/53/80/161/443/445/554/1883/3389/8080/9100");
+
+        private void BtnHoursAll_Click(object? sender, RoutedEventArgs e)
+        {
+            ChkScheduling.IsChecked = true;
+            for (int h = 0; h < 24; h++) _hourCheckboxes[HourIndex(h)].IsChecked = true;
+        }
+
+        private void BtnHoursWork_Click(object? sender, RoutedEventArgs e)
+        {
+            ChkScheduling.IsChecked = true;
+            for (int h = 0; h < 24; h++) _hourCheckboxes[HourIndex(h)].IsChecked = h is >= 9 and <= 18;
+        }
+
+        private void BtnHoursClear_Click(object? sender, RoutedEventArgs e)
+        {
+            for (int h = 0; h < 24; h++) _hourCheckboxes[HourIndex(h)].IsChecked = false;
+        }
+
+        // ---- 스캔 대역 추가 / 제거 ----
+
         private async void BtnAddRange_Click(object? sender, RoutedEventArgs e)
         {
-            var owner = (Window)TopLevel.GetTopLevel(this)!;
-
             string startText = TbStartIP.Text ?? "";
             string endText = TbEndIP.Text ?? "";
 
-            // 시작 IP 칸에 "192.168.1.0/24" 처럼 CIDR을 입력하면 시작/종료 IP로 자동 변환한다.
             if (startText.Contains('/'))
             {
                 if (!IPRangeUtil.TryParseCidr(startText, out string cs, out string ce))
                 {
-                    await SimpleDialogs.ShowMessageAsync(owner, Localization.T("msg.cidr.invalid"));
+                    await SimpleDialogs.ShowMessageAsync(this, Localization.T("msg.cidr.invalid"));
                     return;
                 }
                 startText = cs;
@@ -418,12 +457,12 @@ namespace KetworkScanner.Avalonia.Views
 
             if (!IsValidIP(startText))
             {
-                await SimpleDialogs.ShowMessageAsync(owner, Localization.T("msg.startip.invalid"));
+                await SimpleDialogs.ShowMessageAsync(this, Localization.T("msg.startip.invalid"));
                 return;
             }
             if (!IsValidIP(endText))
             {
-                await SimpleDialogs.ShowMessageAsync(owner, Localization.T("msg.endip.invalid"));
+                await SimpleDialogs.ShowMessageAsync(this, Localization.T("msg.endip.invalid"));
                 return;
             }
 
@@ -437,7 +476,7 @@ namespace KetworkScanner.Avalonia.Views
 
             if (!added)
             {
-                await SimpleDialogs.ShowMessageAsync(owner, Localization.T("msg.range.duplicate"));
+                await SimpleDialogs.ShowMessageAsync(this, Localization.T("msg.range.duplicate"));
                 return;
             }
 
@@ -453,8 +492,7 @@ namespace KetworkScanner.Avalonia.Views
         {
             if (DgIPRange.SelectedItem is not ScanRangeInfo item) return;
 
-            var owner = (Window)TopLevel.GetTopLevel(this)!;
-            bool confirmed = await SimpleDialogs.ShowConfirmAsync(owner, $"{item.StartIP} ~ {item.EndIP}", Localization.T("settings.removerange"));
+            bool confirmed = await SimpleDialogs.ShowConfirmAsync(this, $"{item.StartIP} ~ {item.EndIP}", Localization.T("settings.removerange"));
             if (confirmed)
             {
                 ScanRanges.DelItem(item.StartIP, item.EndIP);
@@ -470,7 +508,6 @@ namespace KetworkScanner.Avalonia.Views
 
         // ---- 이력 백업/복원 ----
 
-        // 열려 있는 DB를 VACUUM INTO로 일관되게 복사한다(backups/history-날짜.db).
         private async void BtnBackupNow_Click(object? sender, RoutedEventArgs e)
         {
             if (_history == null) return;
@@ -489,11 +526,10 @@ namespace KetworkScanner.Avalonia.Views
             }
         }
 
-        // 백업 파일을 고르면 마커 파일에 적어 두고, 다음 시작 때 MainWindow가 엔진을 만들기 전에 덮어쓴다.
         private async void BtnRestore_Click(object? sender, RoutedEventArgs e)
         {
             var topLevel = TopLevel.GetTopLevel(this);
-            if (topLevel?.StorageProvider == null || topLevel is not Window owner) return;
+            if (topLevel?.StorageProvider == null) return;
 
             Directory.CreateDirectory(HistoryMaintenance.BackupDirectory);
             var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -503,17 +539,28 @@ namespace KetworkScanner.Avalonia.Views
                 SuggestedStartLocation = await topLevel.StorageProvider.TryGetFolderFromPathAsync(HistoryMaintenance.BackupDirectory),
                 FileTypeFilter = new[] { new FilePickerFileType("SQLite") { Patterns = new[] { "*.db" } } },
             });
-            string? path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
+            var selected = files.FirstOrDefault();
+            if (selected == null) return;
 
-            if (!await SimpleDialogs.ShowConfirmAsync(owner, $"{Localization.T("history.restore.confirm")}\n\n{path}", Localization.T("history.restore")))
+            string displayName = selected.TryGetLocalPath() ?? selected.Name;
+            if (!await SimpleDialogs.ShowConfirmAsync(this, $"{Localization.T("history.restore.confirm")}\n\n{displayName}", Localization.T("history.restore")))
                 return;
 
             try
             {
+                string? path = selected.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path))
+                {
+                    // Android SAF 스트림인 경우 앱 내부 백업 폴더로 먼저 복사해 다음 시작 때 적용할 수 있게 한다.
+                    path = Path.Combine(HistoryMaintenance.BackupDirectory, $"restore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+                    await using var src = await selected.OpenReadAsync();
+                    await using var dst = File.Create(path);
+                    await src.CopyToAsync(dst);
+                }
+
                 HistoryRestore.Schedule(path);
                 TbMsg.Text = Localization.T("msg.history.restore.pending");
-                await SimpleDialogs.ShowMessageAsync(owner, Localization.T("msg.history.restore.pending"), Localization.T("history.restore"));
+                await SimpleDialogs.ShowMessageAsync(this, Localization.T("msg.history.restore.pending"), Localization.T("history.restore"));
             }
             catch (Exception ex)
             {
@@ -522,7 +569,7 @@ namespace KetworkScanner.Avalonia.Views
             }
         }
 
-        // ---- 설정 내보내기 / 가져오기 / 진단 번들 ----
+        // ---- 설정 내보내기 / 가져오기 / 진단 번들 (로컬 경로 및 Android SAF 스트림 겸용) ----
 
         private async void BtnExport_Click(object? sender, RoutedEventArgs e)
         {
@@ -536,13 +583,15 @@ namespace KetworkScanner.Avalonia.Views
                 DefaultExtension = "json",
                 FileTypeChoices = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } },
             });
-            string? path = file?.TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
+            if (file == null) return;
 
             try
             {
-                AppSettingsStore.Export(path);
-                TbMsg.Text = string.Format(Localization.T("msg.settings.exported"), path);
+                string json = AppSettingsStore.ExportJson();
+                await using var stream = await file.OpenWriteAsync();
+                await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                await writer.WriteAsync(json);
+                TbMsg.Text = string.Format(Localization.T("msg.settings.exported"), file.TryGetLocalPath() ?? file.Name);
             }
             catch (Exception ex)
             {
@@ -551,7 +600,6 @@ namespace KetworkScanner.Avalonia.Views
             }
         }
 
-        // 가져온 뒤 화면과 대역 목록을 다시 읽고, 엔진 옵션도 갱신되도록 SettingsSaved를 올린다.
         private async void BtnImport_Click(object? sender, RoutedEventArgs e)
         {
             var topLevel = TopLevel.GetTopLevel(this);
@@ -563,12 +611,15 @@ namespace KetworkScanner.Avalonia.Views
                 AllowMultiple = false,
                 FileTypeFilter = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } },
             });
-            string? path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
+            var file = files.FirstOrDefault();
+            if (file == null) return;
 
             try
             {
-                AppSettingsStore.Import(path);
+                await using var stream = await file.OpenReadAsync();
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                string json = await reader.ReadToEndAsync();
+                AppSettingsStore.ImportJson(json);
                 LoadFromStore();
                 UpdateDiscoveryRestartHint();
                 TbMsg.Text = Localization.T("msg.settings.imported");
@@ -581,16 +632,15 @@ namespace KetworkScanner.Avalonia.Views
             }
         }
 
-        // MainWindow가 구독해 실제 확인을 수행한다(업데이트 관리자는 창이 소유).
         public event Action? UpdateCheckRequested;
         public void ShowUpdateStatus(string text) => TbUpdateStatus.Text = text;
 
-        // Store(MSIX) 빌드에서 호출: 앱 자체 업데이트 설정 줄을 숨긴다(참조 데이터 갱신 줄은 그대로).
         public void HideAppUpdateControls()
         {
             PnlAppUpdate.IsVisible = false;
             TbUpdateStatus.IsVisible = false;
         }
+
         private void BtnUpdateCheck_Click(object? sender, RoutedEventArgs e) => UpdateCheckRequested?.Invoke();
 
         private async void BtnDiag_Click(object? sender, RoutedEventArgs e)
@@ -607,14 +657,32 @@ namespace KetworkScanner.Avalonia.Views
                 DefaultExtension = "zip",
                 FileTypeChoices = new[] { new FilePickerFileType("ZIP") { Patterns = new[] { "*.zip" } } },
             });
-            string? path = file?.TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
+            if (file == null) return;
 
             try
             {
                 ScanHistoryStore? history = _history;
-                string created = await Task.Run(() => DiagnosticBundle.Create(path, history: history));
-                TbMsg.Text = string.Format(Localization.T("msg.diag.created"), created);
+                string? localPath = file.TryGetLocalPath();
+                if (!string.IsNullOrEmpty(localPath))
+                {
+                    string created = await Task.Run(() => DiagnosticBundle.Create(localPath, history: history));
+                    TbMsg.Text = string.Format(Localization.T("msg.diag.created"), created);
+                    return;
+                }
+
+                string tempZip = Path.Combine(Path.GetTempPath(), $"ketwork-diag-{Guid.NewGuid():N}.zip");
+                try
+                {
+                    await Task.Run(() => DiagnosticBundle.Create(tempZip, history: history));
+                    await using var src = File.OpenRead(tempZip);
+                    await using var dst = await file.OpenWriteAsync();
+                    await src.CopyToAsync(dst);
+                    TbMsg.Text = string.Format(Localization.T("msg.diag.created"), file.Name);
+                }
+                finally
+                {
+                    try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
+                }
             }
             catch (Exception ex)
             {

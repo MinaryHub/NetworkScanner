@@ -4,7 +4,9 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:helpers="clr-namespace:KetworkScanner.Avalonia.Helpers"
              mc:Ignorable="d" d:DesignWidth="1140" d:DesignHeight="800"
-             x:Class="KetworkScanner.Avalonia.Views.IPListView">
+             x:Class="KetworkScanner.Avalonia.Views.IPListView"
+             Focusable="True"
+             KeyDown="IPListView_KeyDown">
 
     <UserControl.Resources>
         <helpers:StatusColorConverter x:Key="StatusColorConverter" />
@@ -16,45 +18,45 @@
     </UserControl.Resources>
 
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
-        <!-- 상단 액션 바: 주 버튼은 항상 같은 자리에. 스캔만 틸 채움. -->
+        <!-- 상단 액션 바: 좁은 화면(모바일/분할 창)에서도 줄바꿈되어 잘리지 않도록 WrapPanel로 구성한다. -->
         <Border Grid.Row="0" Classes="bar">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <TextBlock Grid.Column="0" Classes="h1" VerticalAlignment="Center" Margin="0,0,24,0" Text="{helpers:Tr Key=iplist.title}" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Name="BtnNewFile" Click="BtnNewFile_Click">
+            <Grid ColumnDefinitions="*,Auto">
+                <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock Classes="h1" VerticalAlignment="Center" Margin="0,2,20,2" Text="{helpers:Tr Key=iplist.title}" />
+                    <Button Name="BtnNewFile" Click="BtnNewFile_Click" Margin="0,2,8,2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Image Source="avares://KetworkScanner.Avalonia/Assets/new-file.png" Width="16" Height="16" />
                             <TextBlock VerticalAlignment="Center" Text="{helpers:Tr Key=btn.new}" />
                         </StackPanel>
                     </Button>
-                    <Button Name="BtnLoadFile" Click="BtnLoadFile_Click">
+                    <Button Name="BtnLoadFile" Click="BtnLoadFile_Click" Margin="0,2,8,2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Image Source="avares://KetworkScanner.Avalonia/Assets/open-file.png" Width="16" Height="16" />
                             <TextBlock VerticalAlignment="Center" Text="{helpers:Tr Key=btn.open}" />
                         </StackPanel>
                     </Button>
-                    <Button Name="BtnSaveFile" Click="BtnSaveFile_Click">
+                    <Button Name="BtnSaveFile" Click="BtnSaveFile_Click" Margin="0,2,8,2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Image Source="avares://KetworkScanner.Avalonia/Assets/save-file.png" Width="16" Height="16" />
                             <TextBlock VerticalAlignment="Center" Text="{helpers:Tr Key=btn.save}" />
                         </StackPanel>
                     </Button>
-                    <Button Name="BtnReport" Click="BtnReport_Click">
+                    <Button Name="BtnReport" Click="BtnReport_Click" Margin="0,2,8,2">
                         <TextBlock VerticalAlignment="Center" Text="{helpers:Tr Key=btn.report.all}" />
                     </Button>
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                </WrapPanel>
+                <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <!-- 스캔 프로필(빠름/표준/정밀): 바꾸면 설정에 저장되고 다음 스캔부터 적용된다. -->
-                    <ComboBox Name="CmbProfile" Width="130" VerticalAlignment="Center" SelectionChanged="CmbProfile_SelectionChanged"
+                    <ComboBox Name="CmbProfile" Width="124" VerticalAlignment="Center" Margin="0,2,8,2" SelectionChanged="CmbProfile_SelectionChanged"
                               ToolTip.Tip="{helpers:Tr Key=settings.profile}" />
-                    <Button Name="BtnScan" Classes="primary" Click="BtnScan_Click">
+                    <Button Name="BtnScan" Classes="primary" Click="BtnScan_Click" Margin="0,2,8,2">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Image Source="avares://KetworkScanner.Avalonia/Assets/refresh.png" Width="16" Height="16" />
                             <TextBlock Name="TbScanLabel" VerticalAlignment="Center" Foreground="White" Text="{helpers:Tr Key=btn.scan}" />
                         </StackPanel>
                     </Button>
-                    <Button Name="BtnStop" Click="BtnStop_Click" IsEnabled="False" Content="{helpers:Tr Key=btn.cancel}" />
-                </StackPanel>
+                    <Button Name="BtnStop" Click="BtnStop_Click" IsEnabled="False" Margin="0,2,0,2" Content="{helpers:Tr Key=btn.cancel}" />
+                </WrapPanel>
             </Grid>
         </Border>
 
@@ -66,28 +68,31 @@
             </Grid>
         </Border>
 
-        <!-- 요약 타일: 숫자를 먼저, 상세 표는 그 아래. -->
-        <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*,*" Margin="20,16,20,0" ColumnSpacing="12">
-            <Border Grid.Column="0" Classes="tile">
+        <!-- 요약 타일: 클릭하면 전체/정상/위험 필터를 즉시 전환한다. -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*,*" Margin="20,16,20,0" ColumnSpacing="10">
+            <Border Grid.Column="0" Name="TileTotal" Classes="tile" Cursor="Hand" PointerPressed="TileTotal_PointerPressed"
+                    ToolTip.Tip="{helpers:Tr Key=tile.filter.hint}">
                 <StackPanel Spacing="2">
-                    <TextBlock Classes="caption" Text="{helpers:Tr Key=tile.total}" />
+                    <TextBlock Classes="caption" TextTrimming="CharacterEllipsis" Text="{helpers:Tr Key=tile.total}" />
                     <TextBlock Name="TbTotal" Classes="stat" Text="0" />
                 </StackPanel>
             </Border>
-            <Border Grid.Column="1" Classes="tile">
+            <Border Grid.Column="1" Name="TileUp" Classes="tile" Cursor="Hand" PointerPressed="TileUp_PointerPressed"
+                    ToolTip.Tip="{helpers:Tr Key=tile.filter.hint}">
                 <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Ellipse Width="8" Height="8" Fill="{StaticResource UpBrush}" VerticalAlignment="Center" />
-                        <TextBlock Classes="caption" Text="{helpers:Tr Key=legend.up}" />
+                        <TextBlock Classes="caption" TextTrimming="CharacterEllipsis" Text="{helpers:Tr Key=legend.up}" />
                     </StackPanel>
                     <TextBlock Name="TbUp" Classes="stat" Foreground="{StaticResource UpBrush}" Text="0" />
                 </StackPanel>
             </Border>
-            <Border Grid.Column="2" Name="TileRisk" Classes="tile">
+            <Border Grid.Column="2" Name="TileRisk" Classes="tile" Cursor="Hand" PointerPressed="TileRisk_PointerPressed"
+                    ToolTip.Tip="{helpers:Tr Key=tile.filter.hint}">
                 <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Path Data="M 6,0 L 12,10 L 0,10 Z" Fill="{StaticResource RiskBrush}" VerticalAlignment="Center" />
-                        <TextBlock Classes="caption" Text="{helpers:Tr Key=legend.warn}" />
+                        <TextBlock Classes="caption" TextTrimming="CharacterEllipsis" Text="{helpers:Tr Key=legend.warn}" />
                     </StackPanel>
                     <TextBlock Name="TbRisk" Classes="stat" Foreground="{StaticResource RiskBrush}" Text="0" />
                 </StackPanel>
@@ -96,28 +101,30 @@
                 <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Ellipse Width="8" Height="8" Stroke="{StaticResource MutedBrush}" StrokeThickness="2" VerticalAlignment="Center" />
-                        <TextBlock Classes="caption" Text="{helpers:Tr Key=legend.down}" />
+                        <TextBlock Classes="caption" TextTrimming="CharacterEllipsis" Text="{helpers:Tr Key=legend.down}" />
                     </StackPanel>
                     <TextBlock Name="TbDown" Classes="stat" Foreground="{StaticResource MutedBrush}" Text="0" />
                 </StackPanel>
             </Border>
             <Border Grid.Column="4" Classes="tile">
                 <StackPanel Spacing="2">
-                    <TextBlock Classes="caption" Text="{helpers:Tr Key=tile.shown}" />
+                    <TextBlock Classes="caption" TextTrimming="CharacterEllipsis" Text="{helpers:Tr Key=tile.shown}" />
                     <TextBlock Name="TbResult" Classes="stat" Text="0" />
                 </StackPanel>
             </Border>
         </Grid>
 
         <!-- 검색/필터 -->
-        <Grid Grid.Row="3" ColumnDefinitions="Auto,*" Margin="20,12,20,10">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
-                <TextBox Name="TbSearch" Width="300" VerticalAlignment="Center"
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="20,12,20,10">
+            <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBox Name="TbSearch" Width="260" VerticalAlignment="Center" Margin="0,2,6,2"
                          Watermark="{helpers:Tr Key=search.watermark}" TextChanged="TbSearch_TextChanged" />
-                <CheckBox Name="ChkAliveOnly" Content="{helpers:Tr Key=filter.aliveonly}" VerticalAlignment="Center" IsCheckedChanged="Filter_Changed" />
-                <CheckBox Name="ChkRiskOnly" Content="{helpers:Tr Key=filter.riskonly}" VerticalAlignment="Center" IsCheckedChanged="Filter_Changed" />
-            </StackPanel>
-            <TextBlock Grid.Column="1" Name="TbMsg" Classes="caption" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Name="BtnClearSearch" Click="BtnClearSearch_Click" IsVisible="False" MinWidth="36" Padding="10,0" Margin="0,2,10,2"
+                        Content="✕" ToolTip.Tip="{helpers:Tr Key=search.clear}" />
+                <CheckBox Name="ChkAliveOnly" Content="{helpers:Tr Key=filter.aliveonly}" VerticalAlignment="Center" Margin="0,2,12,2" IsCheckedChanged="Filter_Changed" />
+                <CheckBox Name="ChkRiskOnly" Content="{helpers:Tr Key=filter.riskonly}" VerticalAlignment="Center" Margin="0,2,8,2" IsCheckedChanged="Filter_Changed" />
+            </WrapPanel>
+            <TextBlock Grid.Column="1" Name="TbMsg" Classes="caption" HorizontalAlignment="Right" VerticalAlignment="Center" MaxWidth="360" TextTrimming="CharacterEllipsis" />
         </Grid>
 
         <DataGrid Grid.Row="4" Name="DgIPList" Margin="20,0,20,12" AutoGenerateColumns="False" CanUserSortColumns="True" CanUserResizeColumns="True"
@@ -130,6 +137,14 @@
             </DataGrid.Styles>
             <DataGrid.ContextMenu>
                 <ContextMenu>
+                    <MenuItem Header="{helpers:Tr Key=menu.details}" Click="MenuItemDetails_Click" />
+                    <MenuItem Header="{helpers:Tr Key=menu.openweb}" Click="MenuItemOpenWeb_Click" />
+                    <MenuItem Header="{helpers:Tr Key=menu.copy}">
+                        <MenuItem Header="{helpers:Tr Key=menu.copy.ip}" Click="MenuItemCopyIp_Click" />
+                        <MenuItem Header="{helpers:Tr Key=menu.copy.mac}" Click="MenuItemCopyMac_Click" />
+                        <MenuItem Header="{helpers:Tr Key=menu.copy.summary}" Click="MenuItemCopySummary_Click" />
+                    </MenuItem>
+                    <Separator />
                     <MenuItem Header="{helpers:Tr Key=menu.ping}" Click="MenuItemPing_Click" />
                     <!-- 포트 검사 세 가지는 하위 메뉴로 묶는다. -->
                     <MenuItem Header="{helpers:Tr Key=menu.checkports}">
@@ -138,7 +153,6 @@
                         <MenuItem Header="{helpers:Tr Key=menu.checkprohibit}" Click="MenuItemCheckProhibitPort_Click" />
                     </MenuItem>
                     <Separator />
-                    <MenuItem Header="{helpers:Tr Key=menu.details}" Click="MenuItemDetails_Click" />
                     <MenuItem Name="MenuItemApprove" Header="{helpers:Tr Key=menu.approve}" Click="MenuItemApprove_Click" />
                     <MenuItem Name="MenuItemUnapprove" Header="{helpers:Tr Key=menu.unapprove}" Click="MenuItemUnapprove_Click" />
                     <Separator />
